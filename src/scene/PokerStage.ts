@@ -13,6 +13,7 @@ import {
   buildStandardDeck,
   CardSpec,
   DECK_SIZE,
+  DEFAULT_ORGANIC_PARAMS,
   EffectId,
   EFFECTS,
   FACE_STYLES,
@@ -20,6 +21,7 @@ import {
   FrameState,
   getEffectMeta,
   LightingPresetId,
+  OrganicParams,
   PlaybackMode,
   TOTAL_SHOWREEL_DURATION,
 } from '../types/poker';
@@ -53,6 +55,7 @@ export interface StageSnapshot {
   manualCurl: number | null;
   hasCameraOffset: boolean;
   seed: number;
+  organicParams: OrganicParams;
 }
 
 export interface PokerStudioDebugApi {
@@ -64,6 +67,7 @@ export interface PokerStudioDebugApi {
   setManualCurl: (curl: number | null) => void;
   setSelectedCard: (index: number | null) => void;
   setSeed: (seed: number) => void;
+  setOrganicParams: (patch: Partial<OrganicParams>) => void;
   randomizeHandFeel: () => void;
   getState: () => StageSnapshot;
 }
@@ -630,6 +634,7 @@ export class PokerStage {
   private selectedCardIndex: number | null = null;
   private manualCurl: number | null = null;
   private organicSeed = Math.floor(Math.random() * 9000) + 100;
+  private organicParams: OrganicParams = { ...DEFAULT_ORGANIC_PARAMS };
 
   // Cross-act blend state
   private currentFrame: FrameState | null = null;
@@ -976,6 +981,7 @@ export class PokerStage {
       manualCurl: this.manualCurl,
       hasCameraOffset,
       seed: this.organicSeed,
+      organicParams: { ...this.organicParams },
     };
   }
 
@@ -1186,6 +1192,25 @@ export class PokerStage {
     this.emitSnapshot();
   }
 
+  public setOrganicParams(patch: Partial<OrganicParams>): void {
+    const clampParam = (v: number | undefined, cur: number) =>
+      typeof v === 'number' && Number.isFinite(v) ? clamp(v, 0, 2.5) : cur;
+    this.organicParams = {
+      positionJitter: clampParam(patch.positionJitter, this.organicParams.positionJitter),
+      angleJitter: clampParam(patch.angleJitter, this.organicParams.angleJitter),
+      flipTimingJitter: clampParam(patch.flipTimingJitter, this.organicParams.flipTimingJitter),
+      flipArcJitter: clampParam(patch.flipArcJitter, this.organicParams.flipArcJitter),
+    };
+    this.evaluateAndRender(0);
+    this.emitSnapshot();
+  }
+
+  public resetOrganicParams(): void {
+    this.organicParams = { ...DEFAULT_ORGANIC_PARAMS };
+    this.evaluateAndRender(0);
+    this.emitSnapshot();
+  }
+
   public randomizeHandFeel(): void {
     this.audio.unlock();
     if (this.currentFrame) {
@@ -1298,6 +1323,9 @@ export class PokerStage {
       setSeed: (seed: number) => {
         this.setSeed(seed);
       },
+      setOrganicParams: (patch: Partial<OrganicParams>) => {
+        this.setOrganicParams(patch);
+      },
       randomizeHandFeel: () => {
         this.randomizeHandFeel();
       },
@@ -1345,12 +1373,13 @@ export class PokerStage {
       }
     }
 
-    // 2. Evaluate choreography frame with current organic hand seed
+    // 2. Evaluate choreography frame with current organic hand seed & live randomness sliders
     let targetFrame: FrameState;
     if (this.mode === 'showreel') {
       const ev = evaluateShowreel(this.globalTime, {
         selectedCardIndex: this.selectedCardIndex,
         seed: this.organicSeed,
+        organic: this.organicParams,
       });
       this.actId = ev.actId;
       this.localTime = ev.localTime;
@@ -1359,6 +1388,7 @@ export class PokerStage {
           selectedCardIndex: this.selectedCardIndex,
           manualCurl: this.manualCurl,
           seed: this.organicSeed,
+          organic: this.organicParams,
         });
       } else {
         targetFrame = ev.frame;
@@ -1368,6 +1398,7 @@ export class PokerStage {
         selectedCardIndex: this.selectedCardIndex,
         manualCurl: this.actId === 'corner-peel' ? this.manualCurl : null,
         seed: this.organicSeed,
+        organic: this.organicParams,
       });
     }
 

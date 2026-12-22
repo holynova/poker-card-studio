@@ -2,6 +2,7 @@ import {
   CARD_HEIGHT,
   CARD_THICKNESS,
   DECK_SIZE,
+  DEFAULT_ORGANIC_PARAMS,
   HERO_ACE_SPADES_INDEX,
   HERO_JOKER_INDEX,
   HERO_QUEEN_INDEX,
@@ -10,6 +11,7 @@ import {
   type CardPose,
   type EffectId,
   type FrameState,
+  type OrganicParams,
 } from '../types/poker';
 import {
   bell,
@@ -35,9 +37,22 @@ export interface EvaluateActOptions {
   manualCurl?: number | null;
   /** Deterministic seed driving realistic constraint-aware hand imperfections. */
   seed?: number;
+  /** Live user-tunable randomness multipliers across position, angle, flip timing & arc. */
+  organic?: Partial<OrganicParams>;
 }
 
 export const DEFAULT_ORGANIC_SEED = 137;
+
+function resolveOrganic(partial?: Partial<OrganicParams>): OrganicParams {
+  const safe = (v: number | undefined, fallback: number) =>
+    typeof v === 'number' && Number.isFinite(v) ? clamp(v, 0, 2.5) : fallback;
+  return {
+    positionJitter: safe(partial?.positionJitter, DEFAULT_ORGANIC_PARAMS.positionJitter),
+    angleJitter: safe(partial?.angleJitter, DEFAULT_ORGANIC_PARAMS.angleJitter),
+    flipTimingJitter: safe(partial?.flipTimingJitter, DEFAULT_ORGANIC_PARAMS.flipTimingJitter),
+    flipArcJitter: safe(partial?.flipArcJitter, DEFAULT_ORGANIC_PARAMS.flipArcJitter),
+  };
+}
 export const DEFAULT_CURL_ANGLE = 0.92;
 export const DEFAULT_CURL_RADIUS = 0.125;
 
@@ -98,11 +113,14 @@ function handSweepWave(seed: number, u: number, channel: number): number {
 function tightBlockOffset(
   index: number,
   seed: number,
+  organic: OrganicParams = DEFAULT_ORGANIC_PARAMS,
 ): { dx: number; dz: number; dry: number } {
+  const posScale = clamp(organic.positionJitter, 0, 2.5);
+  const angScale = clamp(organic.angleJitter, 0, 2.5);
   return {
-    dx: orgSoft(seed, index, 1) * NEATNESS.TIGHT_BLOCK.posX,
-    dz: orgSoft(seed, index, 2) * NEATNESS.TIGHT_BLOCK.posZ,
-    dry: orgSoft(seed, index, 3) * NEATNESS.TIGHT_BLOCK.yaw,
+    dx: orgSoft(seed, index, 1) * NEATNESS.TIGHT_BLOCK.posX * posScale,
+    dz: orgSoft(seed, index, 2) * NEATNESS.TIGHT_BLOCK.posZ * posScale,
+    dry: orgSoft(seed, index, 3) * NEATNESS.TIGHT_BLOCK.yaw * angScale,
   };
 }
 
@@ -166,6 +184,7 @@ function lerpCamera(a: CameraPose, b: CameraPose, t: number): CameraPose {
 function threeRowSpreadLayout(
   index: number,
   seed: number,
+  organic: OrganicParams = DEFAULT_ORGANIC_PARAMS,
 ): {
   row: number;
   col: number;
@@ -178,14 +197,16 @@ function threeRowSpreadLayout(
   const row = Math.floor(index / 18);
   const col = index % 18;
   const u = (col / 17) * 2 - 1;
+  const pJit = organic.positionJitter;
+  const aJit = organic.angleJitter;
 
-  // Correlated hand-sweep contour + tiny card-to-card grain (tidy, never jagged!)
-  const rowShiftX = org(seed, row, 11) * 0.045;
-  const rowShiftZ = org(seed, row, 12) * 0.03;
-  const sweepZ = handSweepWave(seed, u, 13 + row) * 0.022;
-  const grainX = orgSoft(seed, index, 14) * NEATNESS.GUIDED_SWEEP.posX;
-  const grainZ = orgSoft(seed, index, 15) * NEATNESS.GUIDED_SWEEP.posZ;
-  const grainRy = orgSoft(seed, index, 16) * NEATNESS.GUIDED_SWEEP.yaw;
+  // Correlated hand-sweep contour + subtle tactile card-to-card grain
+  const rowShiftX = org(seed, row, 11) * 0.045 * pJit;
+  const rowShiftZ = org(seed, row, 12) * 0.03 * pJit;
+  const sweepZ = handSweepWave(seed, u, 13 + row) * 0.028 * pJit;
+  const grainX = orgSoft(seed, index, 14) * NEATNESS.GUIDED_SWEEP.posX * pJit;
+  const grainZ = orgSoft(seed, index, 15) * NEATNESS.GUIDED_SWEEP.posZ * pJit;
+  const grainRy = orgSoft(seed, index, 16) * NEATNESS.GUIDED_SWEEP.yaw * aJit;
 
   const rowZ = (row - 1) * 1.75 + rowShiftZ;
   const x = u * 4.38 + rowShiftX + grainX;
@@ -256,19 +277,23 @@ function yxzLocalUp(rx: number, ry: number, rz: number): Vec3 {
 // ACT 1: three-row-gather (4.0s)
 // ============================================================================
 
-function evaluateThreeRowGather(t: number, seed: number): FrameState {
+function evaluateThreeRowGather(
+  t: number,
+  seed: number,
+  organic: OrganicParams = DEFAULT_ORGANIC_PARAMS,
+): FrameState {
   const poses: CardPose[] = new Array(DECK_SIZE);
   const rowStackZ = [-1.55, 0, 1.55];
 
   for (let i = 0; i < DECK_SIZE; i++) {
-    const spread = threeRowSpreadLayout(i, seed);
+    const spread = threeRowSpreadLayout(i, seed, organic);
     const { row, col } = spread;
-    const sq = tightBlockOffset(i, seed);
+    const sq = tightBlockOffset(i, seed, organic);
 
     // Intermediate 3 stacks stay crisp (only tiny loose edges before final pat-square)
-    const midStackX = orgSoft(seed, i, 21) * 0.018 + org(seed, row, 24) * 0.02;
-    const midStackZ = rowStackZ[row] + orgSoft(seed, i, 22) * 0.018;
-    const midStackRy = orgSoft(seed, i, 23) * 0.024;
+    const midStackX = (orgSoft(seed, i, 21) * 0.018 + org(seed, row, 24) * 0.02) * organic.positionJitter;
+    const midStackZ = rowStackZ[row] + orgSoft(seed, i, 22) * 0.018 * organic.positionJitter;
+    const midStackRy = orgSoft(seed, i, 23) * 0.024 * organic.angleJitter;
 
     // Synchronous row collapse with strictly monotonic col lift so lower cards never poke through upper cards!
     const rowStart = 0.8 + row * 0.1;
@@ -345,14 +370,18 @@ function evaluateThreeRowGather(t: number, seed: number): FrameState {
 // ACT 2 (NEW): charlier-sybil (7.2s) — Classic Cardistry Tight-Block Cuts
 // ============================================================================
 
-function evaluateCharlierSybil(t: number, seed: number): FrameState {
+function evaluateCharlierSybil(
+  t: number,
+  seed: number,
+  organic: OrganicParams = DEFAULT_ORGANIC_PARAMS,
+): FrameState {
   const poses: CardPose[] = new Array(DECK_SIZE);
   const half = DECK_SIZE / 2; // 27
   const halfThickness = half * CARD_THICKNESS;
   const packetBounds = [0, 13, 27, 40, 54] as const;
 
   for (let i = 0; i < DECK_SIZE; i++) {
-    const sq = tightBlockOffset(i, seed);
+    const sq = tightBlockOffset(i, seed, organic);
 
     if (t < 2.65) {
       // Phase 1 (0.0 - 2.65s): One-Handed Charlier Cut
@@ -544,9 +573,16 @@ function evaluateCharlierSybil(t: number, seed: number): FrameState {
 // ACT 3: riffle-bridge (7.0s) — Controlled Release Clumps -> Crisp Golden Bridge
 // ============================================================================
 
-function evaluateRiffleBridge(t: number, seed: number): FrameState {
+function evaluateRiffleBridge(
+  t: number,
+  seed: number,
+  organic: OrganicParams = DEFAULT_ORGANIC_PARAMS,
+): FrameState {
   const poses: CardPose[] = new Array(DECK_SIZE);
   const half = DECK_SIZE / 2;
+  const pJit = organic.positionJitter;
+  const aJit = organic.angleJitter;
+  const tJit = organic.flipTimingJitter;
 
   // Strictly monotonic clump-weighted release timestamps (authentic 1-2 card clump rhythm, ZERO card order inversions!)
   const riffleStart = new Float32Array(DECK_SIZE);
@@ -557,8 +593,8 @@ function evaluateRiffleBridge(t: number, seed: number): FrameState {
   const cWeights = new Float32Array(DECK_SIZE);
   for (let o = 0; o < DECK_SIZE; o++) {
     const clump = Math.floor(o / 2);
-    rWeights[o] = 0.65 + ((org(seed, clump, 70) + 1) * 0.5) * 0.7;
-    cWeights[o] = 0.7 + ((org(seed, clump, 91) + 1) * 0.5) * 0.6;
+    rWeights[o] = Math.max(0.25, 1 + org(seed, clump, 70) * 0.35 * tJit);
+    cWeights[o] = Math.max(0.25, 1 + org(seed, clump, 91) * 0.3 * tJit);
     accRiffle += rWeights[o];
     accCascade += cWeights[o];
   }
@@ -586,14 +622,14 @@ function evaluateRiffleBridge(t: number, seed: number): FrameState {
     const slotInHalf = isLeft ? i : i - half;
     const interOrder = isLeft ? slotInHalf * 2 : slotInHalf * 2 + 1;
     const side = isLeft ? -1 : 1;
-    const sq = tightBlockOffset(i, seed);
+    const sq = tightBlockOffset(i, seed, organic);
 
-    const holdX = orgSoft(seed, i, 73) * 0.004;
-    const holdZ = orgSoft(seed, i, 74) * 0.006;
+    const holdX = orgSoft(seed, i, 73) * 0.004 * pJit;
+    const holdZ = orgSoft(seed, i, 74) * 0.006 * pJit;
 
-    const interX = side * (0.36 + orgSoft(seed, i, 76) * NEATNESS.CONTROLLED_RELEASE.posX);
-    const interZ = orgSoft(seed, i, 77) * NEATNESS.CONTROLLED_RELEASE.posZ;
-    const interRy = Math.PI / 2 + orgSoft(seed, i, 78) * NEATNESS.CONTROLLED_RELEASE.yaw;
+    const interX = side * (0.36 + orgSoft(seed, i, 76) * NEATNESS.CONTROLLED_RELEASE.posX * pJit);
+    const interZ = orgSoft(seed, i, 77) * NEATNESS.CONTROLLED_RELEASE.posZ * pJit;
+    const interRy = Math.PI / 2 + orgSoft(seed, i, 78) * NEATNESS.CONTROLLED_RELEASE.yaw * aJit;
 
     let x = sq.dx;
     let y = stackY(i);
@@ -687,13 +723,13 @@ function evaluateRiffleBridge(t: number, seed: number): FrameState {
       bendY = curBend;
     } else {
       const p = easeInOutCubic(segment(t, 6.3, 7.0));
-      const postX = orgSoft(seed, i, 93) * 0.012;
-      const postZ = orgSoft(seed, i, 94) * 0.012;
-      const sqFinal = tightBlockOffset(interOrder, seed);
+      const postX = orgSoft(seed, i, 93) * 0.012 * pJit;
+      const postZ = orgSoft(seed, i, 94) * 0.012 * pJit;
+      const sqFinal = tightBlockOffset(interOrder, seed, organic);
       x = lerp(postX, sqFinal.dx, p);
       z = lerp(postZ, sqFinal.dz, p);
       y = stackY(interOrder);
-      ry = lerp(Math.PI / 2 + orgSoft(seed, i, 96) * 0.014, sqFinal.dry, p);
+      ry = lerp(Math.PI / 2 + orgSoft(seed, i, 96) * 0.014 * aJit, sqFinal.dry, p);
       bendY = 0;
     }
 
@@ -761,7 +797,11 @@ function physicalDominoAngle(
   return clamp(raw, restShingle, Math.PI - restShingle);
 }
 
-function evaluateRibbonWave(t: number, seed: number): FrameState {
+function evaluateRibbonWave(
+  t: number,
+  seed: number,
+  organic: OrganicParams = DEFAULT_ORGANIC_PARAMS,
+): FrameState {
   const poses: CardPose[] = new Array(DECK_SIZE);
   // Center-pivoted domino ribbon spread (dx = 9.10 / 53 = 0.1717):
   // - Forward wave (2.7..5.65s): Left->Right (i=0 -> i=53), cards fall clockwise to the RIGHT (PI-s -> s)!
@@ -769,15 +809,30 @@ function evaluateRibbonWave(t: number, seed: number): FrameState {
   const restShingle = 0.078;
   const waveK = 0.095;
   const baseY = 0.012;
-  const curveSkew = org(seed, 0, 40) * 0.04;
+  const pJit = organic.positionJitter;
+  const aJit = organic.angleJitter;
+  const tJit = organic.flipTimingJitter;
+  const arcJit = organic.flipArcJitter;
+  const curveSkew = org(seed, 0, 40) * 0.045 * pJit;
 
   for (let i = 0; i < DECK_SIZE; i++) {
     const u = (i / (DECK_SIZE - 1)) * 2 - 1;
-    const sq = tightBlockOffset(i, seed);
+    const sq = tightBlockOffset(i, seed, organic);
 
-    const sweepZ = handSweepWave(seed, u, 42) * 0.04;
-    const ribbonX = u * 4.55;
-    const ribbonZ = 0.28 * (u * u - 0.35) + u * curveSkew + sweepZ;
+    // Authentic hand-swept ribbon imperfections: correlated drift + micro Z wander + gentle spacing breath
+    const sweepZ = handSweepWave(seed, u, 42) * 0.055 * pJit;
+    const grainZ = orgSoft(seed, i, 43) * 0.036 * pJit;
+    const sweepXBreath = handSweepWave(seed, u, 41) * 0.075 * pJit;
+    const ribbonX = u * 4.55 + sweepXBreath;
+    const ribbonZ = 0.28 * (u * u - 0.35) + u * curveSkew + sweepZ + grainZ;
+    // Natural hand-spread yaw drift (never laser-parallel 0.000 rad!)
+    const ribbonRy =
+      (handSweepWave(seed, u, 44) * 0.02 + orgSoft(seed, i, 45) * 0.014) * aJit;
+    // Organic wave-front hesitation & per-card friction phase variation (damped at wave ends)
+    const phaseNoise =
+      (handSweepWave(seed, u, 46) * 0.28 + orgSoft(seed, i, 47) * 0.09) * tJit;
+    const liftNoise = Math.max(0, orgSoft(seed, i, 48)) * 0.022 * arcJit;
+    const flexAmt = (0.04 + orgSoft(seed, i, 49) * 0.025) * arcJit;
 
     const restRzDown = Math.PI - restShingle;
     const restY = baseY + 0.5 * Math.sin(restShingle);
@@ -788,6 +843,7 @@ function evaluateRibbonWave(t: number, seed: number): FrameState {
     let rx = 0;
     let ry = sq.dry;
     let rz = Math.PI;
+    let bendX = 0;
 
     if (t < 2.7) {
       // Sweep cleanly from center deck into left-to-right shingled ribbon (i=53 leads rightmost -> i=0 leftmost)
@@ -801,25 +857,31 @@ function evaluateRibbonWave(t: number, seed: number): FrameState {
       x = lerp(sq.dx, ribbonX, spreadP);
       z = lerp(sq.dz, ribbonZ, spreadP);
       y = lerp(stackY(i), lerp(flatRibbonY, restY, tiltP), spreadP);
-      ry = lerp(sq.dry, 0, spreadP);
+      ry = lerp(sq.dry, ribbonRy, spreadP);
       rz = lerp(Math.PI, restRzDown, tiltP * spreadP);
     } else if (t < 6.3) {
       // Forward physical domino wave: LEFT -> RIGHT (i = 0 pushes i = 1 -> ... -> i = 53), falling RIGHT!
       const wp = segment(t, 2.7, 5.65);
-      rz = physicalDominoAngle(i, DECK_SIZE, wp, waveK, restShingle);
+      const waveEnv = bell(wp);
+      rz = physicalDominoAngle(i + phaseNoise * waveEnv, DECK_SIZE, wp, waveK, restShingle);
+      const midFlip = Math.max(0, Math.sin(rz) - Math.sin(restShingle));
       x = ribbonX;
-      y = baseY + 0.5 * Math.sin(rz);
+      y = baseY + 0.5 * Math.sin(rz) + liftNoise * midFlip;
       z = ribbonZ;
-      ry = 0;
+      ry = ribbonRy;
+      bendX = flexAmt * midFlip;
     } else if (t < 8.7) {
       // Reverse physical domino wave: RIGHT -> LEFT (i = 53 pushes i = 52 -> ... -> i = 0), falling LEFT!
       const wp = segment(t, 6.3, 8.68);
+      const waveEnv = bell(wp);
       const revIdx = DECK_SIZE - 1 - i;
-      rz = Math.PI - physicalDominoAngle(revIdx, DECK_SIZE, wp, waveK, restShingle);
+      rz = Math.PI - physicalDominoAngle(revIdx + phaseNoise * waveEnv, DECK_SIZE, wp, waveK, restShingle);
+      const midFlip = Math.max(0, Math.sin(rz) - Math.sin(restShingle));
       x = ribbonX;
-      y = baseY + 0.5 * Math.sin(rz);
+      y = baseY + 0.5 * Math.sin(rz) + liftNoise * midFlip;
       z = ribbonZ;
-      ry = 0;
+      ry = ribbonRy;
+      bendX = -flexAmt * midFlip;
     } else {
       // Flatten back to monotonic stack heights FIRST, then gather bottom-first (i=0 -> i=53)!
       const unTiltP = easeInOutCubic(segment(t, 8.7, 9.12));
@@ -831,11 +893,11 @@ function evaluateRibbonWave(t: number, seed: number): FrameState {
       x = lerp(ribbonX, sq.dx, gatherP);
       z = lerp(ribbonZ, sq.dz, gatherP);
       y = lerp(curStartY, stackY(i), gatherP);
-      ry = lerp(0, sq.dry, gatherP);
+      ry = lerp(ribbonRy, sq.dry, gatherP);
       rz = lerp(restRzDown, Math.PI, unTiltP);
     }
 
-    poses[i] = makePose([x, y, z], [rx, ry, rz]);
+    poses[i] = makePose([x, y, z], [rx, ry, rz], { bendX });
   }
 
   const camHigh: CameraPose = {
@@ -883,19 +945,27 @@ function evaluateRibbonWave(t: number, seed: number): FrameState {
 // ACT 5: thumb-fan (6.5s) — Pinned Thumb Pivot + Correlated Smooth Density
 // ============================================================================
 
-function evaluateThumbFan(t: number, seed: number): FrameState {
+function evaluateThumbFan(
+  t: number,
+  seed: number,
+  organic: OrganicParams = DEFAULT_ORGANIC_PARAMS,
+): FrameState {
   const poses: CardPose[] = new Array(DECK_SIZE);
+  const pJit = organic.positionJitter;
+  const aJit = organic.angleJitter;
+  const arcJit = organic.flipArcJitter;
   const pivotX = 0;
   const pivotZ = 0.88;
-  const fanHalfSpan = 1.62 + org(seed, 2, 120) * 0.04;
+  const fanHalfSpan = 1.62 + org(seed, 2, 120) * 0.045 * aJit;
 
-  // Real thumb fan: pivot is PINNED tight; only gentle low-frequency pressure breath along the arc!
+  // Real thumb fan: pivot is PINNED tight; pressure breath & density clumps scale with angleJitter!
   const weights = new Float32Array(DECK_SIZE);
   let totalWeight = 0;
   for (let i = 0; i < DECK_SIZE; i++) {
     const u = (i / (DECK_SIZE - 1)) * 2 - 1;
-    const smoothPressure = 1 + handSweepWave(seed, u, 121) * 0.11 + orgSoft(seed, i, 122) * 0.08;
-    weights[i] = Math.max(0.75, smoothPressure);
+    const smoothPressure =
+      1 + (handSweepWave(seed, u, 121) * 0.14 + orgSoft(seed, i, 122) * 0.1) * aJit;
+    weights[i] = Math.max(0.45, smoothPressure);
     if (i > 0) totalWeight += weights[i];
   }
   const fanU = new Float32Array(DECK_SIZE);
@@ -907,12 +977,14 @@ function evaluateThumbFan(t: number, seed: number): FrameState {
 
   for (let i = 0; i < DECK_SIZE; i++) {
     const faceUpOrder = DECK_SIZE - 1 - i;
-    const sq = tightBlockOffset(i, seed);
+    const sq = tightBlockOffset(i, seed, organic);
     // Index-exposing fan direction: top card (i=0, 6♠) fans to RIGHT (-fanHalfSpan)
     // while all 53 cards underneath extend LEFT (+fanHalfSpan), cleanly revealing every top-left corner index!
     const targetAngle = lerp(-fanHalfSpan, fanHalfSpan, fanU[i]);
-    // Pinned thumb grip: hairline radial tolerance so the inner fan ring stays smooth & tidy!
-    const radialSlip = orgSoft(seed, i, 123) * 0.01;
+    // Pinned thumb grip radial micro-slip scaled by positionJitter
+    const radialSlip = orgSoft(seed, i, 123) * 0.022 * pJit;
+    const deckHop = 0.62 + org(seed, 5, 125) * 0.07 * arcJit;
+    const deckFlutter = 0.025 * (0.4 + 0.6 * arcJit);
 
     if (t < 1.0) {
       const p = easeInOutCubic(segment(t, 0.0, 1.0));
@@ -924,9 +996,9 @@ function evaluateThumbFan(t: number, seed: number): FrameState {
         sq.dx * airHold + rollShift,
         sq.dz * airHold,
         p,
-        0.62,
+        deckHop,
         true,
-        0.025,
+        deckFlutter,
       );
       poses[i] = makePose([f.x, f.y, f.z], [0, sq.dry * airHold, f.rz]);
     } else if (t < 5.1) {
@@ -961,9 +1033,9 @@ function evaluateThumbFan(t: number, seed: number): FrameState {
         sq.dx * airHold + rollShift,
         sq.dz * airHold,
         p,
-        0.62,
+        deckHop,
         false,
-        0.025,
+        deckFlutter,
       );
       poses[i] = makePose([f.x, f.y, f.z], [0, sq.dry * airHold, f.rz]);
     }
@@ -1013,22 +1085,45 @@ function evaluateThumbFan(t: number, seed: number): FrameState {
 // ACT 6: card-spring (6.5s) — Laminar Ballistic Card Spring -> Crisp Caught Stack
 // ============================================================================
 
-function evaluateCardSpring(t: number, seed: number): FrameState {
+function evaluateCardSpring(
+  t: number,
+  seed: number,
+  organic: OrganicParams = DEFAULT_ORGANIC_PARAMS,
+): FrameState {
   const poses: CardPose[] = new Array(DECK_SIZE);
+  const pJit = organic.positionJitter;
+  const aJit = organic.angleJitter;
+  const tJit = organic.flipTimingJitter;
+  const arcJit = organic.flipArcJitter;
   const startX = 2.15;
   const endX = -2.15;
   const laneZ = 0.2;
+
+  // Monotonic thumb-release rhythm (organic 1-2 card bursts, zero launch-order inversions!)
+  const springNorm = new Float32Array(DECK_SIZE);
+  let accW = 0;
+  const sWeights = new Float32Array(DECK_SIZE);
+  for (let o = 0; o < DECK_SIZE; o++) {
+    const uo = (o / (DECK_SIZE - 1)) * 2 - 1;
+    sWeights[o] = Math.max(0.75, 1 + handSweepWave(seed, uo, 134) * 0.08 * tJit);
+    accW += sWeights[o];
+  }
+  let runS = 0;
+  for (let o = 0; o < DECK_SIZE; o++) {
+    springNorm[o] = runS / Math.max(1e-4, accW - sWeights[DECK_SIZE - 1]);
+    runS += sWeights[o];
+  }
 
   for (let i = 0; i < DECK_SIZE; i++) {
     const launchOrder = DECK_SIZE - 1 - i;
     const landSlot = launchOrder;
     const u = (launchOrder / (DECK_SIZE - 1)) * 2 - 1;
-    const sq = tightBlockOffset(i, seed);
+    const sq = tightBlockOffset(i, seed, organic);
 
     // Caught pile has organic scatter, then pat-squares cleanly BEFORE the final rigid flip!
-    const catchX = endX + orgSoft(seed, i, 131) * 0.048;
-    const catchZ = laneZ + orgSoft(seed, i, 132) * 0.052;
-    const catchRy = orgSoft(seed, i, 133) * 0.065;
+    const catchX = endX + orgSoft(seed, i, 131) * 0.048 * pJit;
+    const catchZ = laneZ + orgSoft(seed, i, 132) * 0.052 * pJit;
+    const catchRy = orgSoft(seed, i, 133) * 0.065 * aJit;
 
     if (t < 1.0) {
       const p = easeInOutCubic(segment(t, 0.0, 0.88));
@@ -1039,9 +1134,10 @@ function evaluateCardSpring(t: number, seed: number): FrameState {
         { bendY: -0.24 * prep },
       );
     } else if (t < 4.35) {
-      // Strictly monotonic laminar spring stream:
-      // Linear rz = PI*(1-f) matches parabolic tangent slope so consecutive cards stay parallel and separated!
-      const f = staggerProgress(t, launchOrder, DECK_SIZE, 1.0, 4.28, 0.35);
+      // Strictly monotonic laminar spring stream with correlated smooth arc breath (zero mid-air collisions!)
+      const cardDur = 0.31;
+      const launchT = 1.0 + springNorm[launchOrder] * (4.28 - 1.0 - cardDur);
+      const f = segment(t, launchT, launchT + cardDur);
       if (f <= 0) {
         poses[i] = makePose([startX + sq.dx, stackY(i), laneZ + sq.dz], [0, sq.dry, Math.PI], {
           bendY: -0.24,
@@ -1050,15 +1146,15 @@ function evaluateCardSpring(t: number, seed: number): FrameState {
         poses[i] = makePose([catchX, stackY(landSlot), catchZ], [0, catchRy, 0]);
       } else {
         const arc = Math.sin(Math.PI * f);
-        const peakHeight = 2.25 + handSweepWave(seed, u, 137) * 0.05;
-        const zDrift = handSweepWave(seed, u, 138) * 0.14;
+        const peakHeight = 2.25 + handSweepWave(seed, u, 137) * 0.06 * arcJit;
+        const zDrift = handSweepWave(seed, u, 138) * 0.14 * pJit;
         const x = lerp(startX + sq.dx, catchX, f);
         const z = lerp(laneZ + sq.dz, catchZ, f) + arc * zDrift;
         const y = lerp(stackY(i), stackY(landSlot), f) + peakHeight * arc;
         const rz = lerp(Math.PI, 0, f);
-        const rx = 0.08 * Math.sin(Math.PI * 2 * f) * arc;
-        const ry = lerp(sq.dry, catchRy, f) + handSweepWave(seed, u, 142) * 0.04 * arc;
-        const bendY = -0.24 * (1 - f) - 0.08 * arc;
+        const rx = (0.08 + handSweepWave(seed, u, 141) * 0.025 * aJit) * Math.sin(Math.PI * 2 * f) * arc;
+        const ry = lerp(sq.dry, catchRy, f) + handSweepWave(seed, u, 142) * 0.045 * aJit * arc;
+        const bendY = -0.24 * (1 - f) - (0.08 + handSweepWave(seed, u, 143) * 0.025 * arcJit) * arc;
         poses[i] = makePose([x, y, z], [rx, ry, rz], { bendY });
       }
     } else if (t < 5.3) {
@@ -1074,7 +1170,17 @@ function evaluateCardSpring(t: number, seed: number): FrameState {
       const airHold = 1 - Math.sin(Math.PI * p);
       const cx = lerp(endX, 0, p) + sq.dx * airHold;
       const cz = lerp(laneZ, 0, p) + sq.dz * airHold;
-      const f = rigidStackFlip(landSlot, DECK_SIZE, cx, cz, p, 0.78, false, 0.03, -1);
+      const f = rigidStackFlip(
+        landSlot,
+        DECK_SIZE,
+        cx,
+        cz,
+        p,
+        0.78 + org(seed, 9, 144) * 0.08 * arcJit,
+        false,
+        0.03 * (0.4 + 0.6 * arcJit),
+        -1,
+      );
       poses[i] = makePose([f.x, f.y, f.z], [0, sq.dry * airHold, f.rz]);
     }
   }
@@ -1285,8 +1391,16 @@ function evaluateSpinSnapChange(t: number, opts?: EvaluateActOptions): FrameStat
 // ACT 8 (NEW): texas-holdem (10.0s) — Authentic Casino Hold'em Dealer Routine
 // ============================================================================
 
-function evaluateTexasHoldem(t: number, seed: number): FrameState {
+function evaluateTexasHoldem(
+  t: number,
+  seed: number,
+  organic: OrganicParams = DEFAULT_ORGANIC_PARAMS,
+): FrameState {
   const poses: CardPose[] = new Array(DECK_SIZE);
+  const pJit = organic.positionJitter;
+  const aJit = organic.angleJitter;
+  const tJit = organic.flipTimingJitter;
+  const arcJit = organic.flipArcJitter;
   const stockX = -3.35;
   const stockZ = -1.92;
   const burnX = -1.98;
@@ -1300,7 +1414,7 @@ function evaluateTexasHoldem(t: number, seed: number): FrameState {
 
   // Cards 0..41 remain in the crisp dealer stock (`TIGHT_BLOCK`)
   for (let i = 0; i <= 41; i++) {
-    const sq = tightBlockOffset(i, seed);
+    const sq = tightBlockOffset(i, seed, organic);
     poses[i] = makePose([curStockX + sq.dx, stackY(i), curStockZ + sq.dz], [0, sq.dry, Math.PI]);
   }
 
@@ -1320,7 +1434,7 @@ function evaluateTexasHoldem(t: number, seed: number): FrameState {
     flipDur: number,
     dealSpin = 0.28,
   ) => {
-    const sq = tightBlockOffset(cardIdx, seed);
+    const sq = tightBlockOffset(cardIdx, seed, organic);
     const originX = stockX + sq.dx;
     const originZ = stockZ + sq.dz;
     const originY = stackY(cardIdx);
@@ -1338,19 +1452,27 @@ function evaluateTexasHoldem(t: number, seed: number): FrameState {
       let x = lerp(originX, targetX, dp);
       let z = lerp(originZ, targetZ, dp);
       // Stay cleanly above the stock until clear horizontally, then settle smoothly!
-      let y = lerp(originY, targetY, dp) + 0.42 * arc;
-      let ry = lerp(sq.dry, targetRy, dp) + dealSpin * arc;
+      let y = lerp(originY, targetY, dp) + (0.42 + orgSoft(seed, cardIdx, 246) * 0.08 * arcJit) * arc;
+      let ry = lerp(sq.dry, targetRy, dp) + dealSpin * (0.4 + 0.6 * aJit) * arc;
       let rz = Math.PI;
       let bendX = 0;
 
-      if (flipStart !== null && t >= flipStart) {
-        // Authentic dealer tabletop edge-turn: low rolling edge pivot with natural aerodynamic cardstock flex
-        const fp = easeInOutCubic(segment(t, flipStart, flipStart + flipDur));
+      const jitteredFlipStart =
+        flipStart !== null
+          ? Math.min(scoopStart - 0.36, Math.max(dealStart + dealDur, flipStart + orgSoft(seed, cardIdx, 244) * 0.065 * tJit))
+          : null;
+      const jitteredFlipDur = Math.max(0.24, flipDur + orgSoft(seed, cardIdx, 247) * 0.06 * tJit);
+
+      if (jitteredFlipStart !== null && t >= jitteredFlipStart) {
+        // Authentic dealer tabletop edge-turn with organic lift, yaw wobble & cardstock flex
+        const fp = easeInOutCubic(segment(t, jitteredFlipStart, jitteredFlipStart + jitteredFlipDur));
         const turnArc = Math.sin(Math.PI * fp);
+        const extraLift = Math.max(0, orgSoft(seed, cardIdx, 245)) * 0.11 * arcJit;
         rz = lerp(Math.PI, 0, fp);
-        y += 0.505 * Math.abs(Math.sin(rz)) + 0.03 * turnArc;
-        x += 0.14 * turnArc;
-        bendX = 0.08 * turnArc;
+        y += 0.505 * Math.abs(Math.sin(rz)) + (0.03 + extraLift) * turnArc;
+        x += (0.14 + orgSoft(seed, cardIdx, 248) * 0.04 * arcJit) * turnArc;
+        ry += orgSoft(seed, cardIdx, 243) * 0.075 * aJit * turnArc;
+        bendX = (0.08 + orgSoft(seed, cardIdx, 249) * 0.035 * arcJit) * turnArc;
       }
       poses[cardIdx] = makePose([x, y, z], [0, ry, rz], { bendX });
       return;
@@ -1388,9 +1510,9 @@ function evaluateTexasHoldem(t: number, seed: number): FrameState {
   ];
   for (let k = 0; k < holePlans.length; k++) {
     const h = holePlans[k];
-    const skidX = orgSoft(seed, h.idx, 220) * 0.055;
-    const skidZ = orgSoft(seed, h.idx, 221) * 0.055;
-    const skidRy = orgSoft(seed, h.idx, 222) * 0.085;
+    const skidX = orgSoft(seed, h.idx, 220) * 0.065 * pJit;
+    const skidZ = orgSoft(seed, h.idx, 221) * 0.065 * pJit;
+    const skidRy = orgSoft(seed, h.idx, 222) * 0.105 * aJit;
     placeHoldemCard(
       h.idx,
       h.deal,
@@ -1405,7 +1527,6 @@ function evaluateTexasHoldem(t: number, seed: number): FrameState {
   }
 
   // 2. Three Burn Cards tucked neatly onto burn pile (49 bottom slot 0, 45 slot 1, 43 top slot 2!)
-  // Ascending scoop order (43 -> 45 -> 49) naturally lifts the burn pile top-down with ZERO crossing!
   const burns = [
     { idx: 49, deal: 2.05, slot: 0 },
     { idx: 45, deal: 3.65, slot: 1 },
@@ -1416,10 +1537,10 @@ function evaluateTexasHoldem(t: number, seed: number): FrameState {
       b.idx,
       b.deal,
       0.24,
-      burnX + orgSoft(seed, b.idx, 230) * 0.022,
-      burnZ + orgSoft(seed, b.idx, 231) * 0.022,
+      burnX + orgSoft(seed, b.idx, 230) * 0.025 * pJit,
+      burnZ + orgSoft(seed, b.idx, 231) * 0.025 * pJit,
       stackY(b.slot),
-      0.1 + orgSoft(seed, b.idx, 232) * 0.035,
+      0.1 + orgSoft(seed, b.idx, 232) * 0.045 * aJit,
       null,
       0,
       0.0,
@@ -1440,10 +1561,10 @@ function evaluateTexasHoldem(t: number, seed: number): FrameState {
       c.idx,
       c.deal,
       0.32,
-      c.slotX + orgSoft(seed, c.idx, 240) * NEATNESS.GUIDED_SWEEP.posX,
-      -0.22 + orgSoft(seed, c.idx, 241) * NEATNESS.GUIDED_SWEEP.posZ,
+      c.slotX + orgSoft(seed, c.idx, 240) * NEATNESS.GUIDED_SWEEP.posX * pJit,
+      -0.22 + orgSoft(seed, c.idx, 241) * NEATNESS.GUIDED_SWEEP.posZ * pJit,
       stackY(0),
-      orgSoft(seed, c.idx, 242) * NEATNESS.GUIDED_SWEEP.yaw,
+      orgSoft(seed, c.idx, 242) * NEATNESS.GUIDED_SWEEP.yaw * 1.35 * aJit,
       c.flip,
       0.38,
     );
@@ -1661,11 +1782,19 @@ const DEALT_COUNT = 24;
 const CARDS_PER_SEAT = 6;
 const STOCK_COUNT = DECK_SIZE - DEALT_COUNT; // 30
 
-function evaluateFourSeatDeal(t: number, seed: number): FrameState {
+function evaluateFourSeatDeal(
+  t: number,
+  seed: number,
+  organic: OrganicParams = DEFAULT_ORGANIC_PARAMS,
+): FrameState {
   const poses: CardPose[] = new Array(DECK_SIZE);
+  const pJit = organic.positionJitter;
+  const aJit = organic.angleJitter;
+  const tJit = organic.flipTimingJitter;
+  const arcJit = organic.flipArcJitter;
 
   for (let i = 0; i < DECK_SIZE; i++) {
-    const sq = tightBlockOffset(i, seed);
+    const sq = tightBlockOffset(i, seed, organic);
 
     // Center 30-card stock remains razor-tidy (`TIGHT_BLOCK`)
     if (i < STOCK_COUNT) {
@@ -1678,15 +1807,16 @@ function evaluateFourSeatDeal(t: number, seed: number): FrameState {
     const slot = Math.floor(dealOrder / 4);
     const [seatX, seatZ] = SEATS[seat];
 
-    // Authentic felt-skid scatter (`BALLISTIC_FELT`, calibrated to look realistic not sloppy!)
-    const jitterX = orgSoft(seed, i, 151) * NEATNESS.BALLISTIC_FELT.posX;
-    const jitterZ = orgSoft(seed, i, 152) * NEATNESS.BALLISTIC_FELT.posZ;
-    const jitterRy = orgSoft(seed, i, 153) * NEATNESS.BALLISTIC_FELT.yaw;
-    const dealArcH = 0.45 + org(seed, i, 154) * 0.09;
-    const dealSpin = 0.48 + org(seed, i, 155) * 0.25;
-    const dealDelay = org(seed, i, 156) * 0.025;
+    // Authentic felt-skid scatter (`BALLISTIC_FELT`, live-tunable via sliders!)
+    const jitterX = orgSoft(seed, i, 151) * NEATNESS.BALLISTIC_FELT.posX * pJit;
+    const jitterZ = orgSoft(seed, i, 152) * NEATNESS.BALLISTIC_FELT.posZ * pJit;
+    const jitterRy = orgSoft(seed, i, 153) * NEATNESS.BALLISTIC_FELT.yaw * aJit;
+    const dealArcH = 0.45 + org(seed, i, 154) * 0.1 * arcJit;
+    const dealSpin = (0.48 + org(seed, i, 155) * 0.25) * (0.4 + 0.6 * aJit);
+    const dealDelay = org(seed, i, 156) * 0.025 * tJit;
 
-    const seatFlipOffset = ((org(seed, seat, 157) + 1) * 0.5) * 0.08;
+    const seatFlipOffset = ((org(seed, seat, 157) + 1) * 0.5) * 0.11 * Math.min(tJit, 1.5);
+    const seatYawSkew = org(seed, seat, 166) * 0.08 * aJit;
 
     if (t < 0.6) {
       poses[i] = makePose([sq.dx, stackY(i), sq.dz], [0, sq.dry, Math.PI]);
@@ -1698,40 +1828,40 @@ function evaluateFourSeatDeal(t: number, seed: number): FrameState {
       const z = lerp(sq.dz, seatZ + jitterZ, dp);
       const y = lerp(stackY(i), stackY(slot), dp) + dealArcH * arc;
       const ry = lerp(sq.dry, jitterRy, dp) + dealSpin * arc;
-      const rx = org(seed, i, 160) * 0.06 * arc;
+      const rx = org(seed, i, 160) * 0.06 * aJit * arc;
       poses[i] = makePose([x, y, z], [rx, ry, Math.PI]);
-    } else if (t < 4.4) {
+    } else if (t < 4.45) {
       // Square the 6-card hand flat, roll cleanly over its tabletop edge (grounded low clearance), then relax!
-      const rawP = segment(t, 3.4 + seatFlipOffset, 4.28 + seatFlipOffset);
+      const rawP = segment(t, 3.4 + seatFlipOffset, 4.24 + seatFlipOffset);
       const flipP = easeInOutCubic(segment(rawP, 0.14, 0.86));
       const squareIn = easeOutCubic(segment(rawP, 0.0, 0.14));
       const squareOut = easeInOutCubic(segment(rawP, 0.86, 1.0));
       const latScale = (1 - squareIn) + 0.48 * squareOut;
-      const rollShift = 0.14 * Math.sin(Math.PI * flipP);
+      const rollShift = (0.14 + org(seed, seat, 167) * 0.05 * arcJit) * Math.sin(Math.PI * flipP);
       const f = rigidStackFlip(
         slot,
         CARDS_PER_SEAT,
         seatX + jitterX * latScale + rollShift,
         seatZ + jitterZ * latScale,
         flipP,
-        0.62 + org(seed, seat, 161) * 0.04,
+        0.62 + org(seed, seat, 161) * 0.07 * arcJit,
         true,
-        0.05,
+        0.05 * (0.4 + 0.6 * arcJit),
       );
-      poses[i] = makePose([f.x, f.y, f.z], [0, jitterRy * latScale, f.rz]);
+      poses[i] = makePose([f.x, f.y, f.z], [0, jitterRy * latScale + seatYawSkew * Math.sin(Math.PI * flipP), f.rz]);
     } else if (t < 5.55) {
       const faceUpSlot = CARDS_PER_SEAT - 1 - slot;
       poses[i] = makePose(
         [seatX + jitterX * 0.48, stackY(faceUpSlot), seatZ + jitterZ * 0.48],
         [0, jitterRy * 0.48, 0],
       );
-    } else if (t < 6.55) {
-      const rawP = segment(t, 5.55 + seatFlipOffset, 6.42 + seatFlipOffset);
+    } else if (t < 6.6) {
+      const rawP = segment(t, 5.55 + seatFlipOffset, 6.38 + seatFlipOffset);
       const flipP = easeInOutCubic(segment(rawP, 0.14, 0.86));
       const squareIn = easeOutCubic(segment(rawP, 0.0, 0.14));
       const squareOut = easeInOutCubic(segment(rawP, 0.86, 1.0));
       const latScale = 0.48 * ((1 - squareIn) + squareOut);
-      const rollShift = -0.14 * Math.sin(Math.PI * flipP);
+      const rollShift = -(0.14 + org(seed, seat, 168) * 0.05 * arcJit) * Math.sin(Math.PI * flipP);
       const faceUpSlot = CARDS_PER_SEAT - 1 - slot;
       const f = rigidStackFlip(
         faceUpSlot,
@@ -1739,15 +1869,15 @@ function evaluateFourSeatDeal(t: number, seed: number): FrameState {
         seatX + jitterX * latScale + rollShift,
         seatZ + jitterZ * latScale,
         flipP,
-        0.60 + org(seed, seat, 163) * 0.04,
+        0.6 + org(seed, seat, 163) * 0.07 * arcJit,
         false,
-        0.05,
+        0.05 * (0.4 + 0.6 * arcJit),
       );
-      poses[i] = makePose([f.x, f.y, f.z], [0, jitterRy * latScale, f.rz]);
+      poses[i] = makePose([f.x, f.y, f.z], [0, jitterRy * latScale - seatYawSkew * Math.sin(Math.PI * flipP), f.rz]);
     } else {
       const collectOrder = i - STOCK_COUNT;
-      const collectDelay = org(seed, i, 164) * 0.032;
-      const c = staggerProgress(t + collectDelay, collectOrder, DEALT_COUNT, 6.55, 8.38, 0.38);
+      const collectDelay = org(seed, i, 164) * 0.032 * tJit;
+      const c = staggerProgress(t + collectDelay, collectOrder, DEALT_COUNT, 6.6, 8.38, 0.38);
       const cp = easeInOutCubic(c);
       const arc = Math.sin(Math.PI * cp);
       const startX = seatX + jitterX * 0.48;
@@ -1790,30 +1920,49 @@ function evaluateFourSeatDeal(t: number, seed: number): FrameState {
 // ACT 11 (NEW): table-spiral (8.0s) — Physical Circular Lotus Spread & Domino Wave
 // ============================================================================
 
-function evaluateTableSpiral(t: number, seed: number): FrameState {
+function evaluateTableSpiral(
+  t: number,
+  seed: number,
+  organic: OrganicParams = DEFAULT_ORGANIC_PARAMS,
+): FrameState {
   const poses: CardPose[] = new Array(DECK_SIZE);
   // Open 285° circular lotus (radius 2.18, ds = 0.206):
   // - Forward wave (1.85..4.40s): CLOCKWISE (i=0 -> i=53), cards fall clockwise (PI-s -> s)!
   // - Reverse wave (4.90..6.52s): COUNTER-CLOCKWISE (i=53 -> i=0), cards fall counter-clockwise (s -> PI-s)!
-  // Center-pivoted on the exact ring radius so cards roll gracefully in place with ZERO clipping!
   const ringRadius = 2.18;
   const arcSpan = Math.PI * 1.58;
   const restShingle = 0.080;
   const waveK = 0.078;
   const baseY = 0.012;
+  const pJit = organic.positionJitter;
+  const aJit = organic.angleJitter;
+  const tJit = organic.flipTimingJitter;
+  const arcJit = organic.flipArcJitter;
 
   for (let i = 0; i < DECK_SIZE; i++) {
-    const sq = tightBlockOffset(i, seed);
+    const sq = tightBlockOffset(i, seed, organic);
     const u = i / (DECK_SIZE - 1);
+    const uSigned = u * 2 - 1;
     const theta = -Math.PI * 0.5 - arcSpan * 0.5 + u * arcSpan;
+
+    // Hand-swept lotus radial breath + micro card-to-card radial offset (breaks sterile CAD circle!)
+    const rDrift =
+      (handSweepWave(seed, uSigned, 181) * 0.055 + orgSoft(seed, i, 182) * 0.032) * pJit;
+    const curRadius = ringRadius + rDrift;
 
     const cosT = Math.cos(theta);
     const sinT = Math.sin(theta);
-    const ringX = cosT * ringRadius;
-    const ringZ = sinT * ringRadius;
-    // Local +X points tangentially clockwise along (+T = (-sin(theta), cos(theta))),
-    // matching exact physical domino wave around the lotus arc!
-    const ringRy = -theta - Math.PI * 0.5;
+    const ringX = cosT * curRadius;
+    const ringZ = sinT * curRadius;
+    // Local +X points tangentially clockwise + subtle human yaw variation
+    const ringRy =
+      -theta -
+      Math.PI * 0.5 +
+      (handSweepWave(seed, uSigned, 183) * 0.02 + orgSoft(seed, i, 184) * 0.014) * aJit;
+    const phaseNoise =
+      (handSweepWave(seed, uSigned, 185) * 0.28 + orgSoft(seed, i, 186) * 0.09) * tJit;
+    const liftNoise = Math.max(0, orgSoft(seed, i, 187)) * 0.02 * arcJit;
+    const flexAmt = (0.035 + orgSoft(seed, i, 188) * 0.022) * arcJit;
 
     const restRzDown = Math.PI - restShingle;
     const restY = baseY + 0.5 * Math.sin(restShingle);
@@ -1835,16 +1984,20 @@ function evaluateTableSpiral(t: number, seed: number): FrameState {
     } else if (t < 4.9) {
       // 1.85 - 4.40s: Physical CLOCKWISE lotus domino wave (i=0 pushes i=1 -> ... -> i=53, falling clockwise!)
       const wp = segment(t, 1.85, 4.40);
-      const rz = physicalDominoAngle(i, DECK_SIZE, wp, waveK, restShingle);
-      const y = baseY + 0.5 * Math.sin(rz);
-      poses[i] = makePose([ringX, y, ringZ], [0, ringRy, rz]);
+      const waveEnv = bell(wp);
+      const rz = physicalDominoAngle(i + phaseNoise * waveEnv, DECK_SIZE, wp, waveK, restShingle);
+      const midFlip = Math.max(0, Math.sin(rz) - Math.sin(restShingle));
+      const y = baseY + 0.5 * Math.sin(rz) + liftNoise * midFlip;
+      poses[i] = makePose([ringX, y, ringZ], [0, ringRy, rz], { bendX: flexAmt * midFlip });
     } else if (t < 6.55) {
       // 4.90 - 6.52s: Physical COUNTER-CLOCKWISE reverse wave (i=53 pushes i=52 -> ... -> i=0, falling counter-clockwise!)
       const wp = segment(t, 4.9, 6.52);
+      const waveEnv = bell(wp);
       const revIdx = DECK_SIZE - 1 - i;
-      const rz = Math.PI - physicalDominoAngle(revIdx, DECK_SIZE, wp, waveK, restShingle);
-      const y = baseY + 0.5 * Math.sin(rz);
-      poses[i] = makePose([ringX, y, ringZ], [0, ringRy, rz]);
+      const rz = Math.PI - physicalDominoAngle(revIdx + phaseNoise * waveEnv, DECK_SIZE, wp, waveK, restShingle);
+      const midFlip = Math.max(0, Math.sin(rz) - Math.sin(restShingle));
+      const y = baseY + 0.5 * Math.sin(rz) + liftNoise * midFlip;
+      poses[i] = makePose([ringX, y, ringZ], [0, ringRy, rz], { bendX: -flexAmt * midFlip });
     } else {
       // 6.55 - 8.0s: Flatten to monotonic stack heights FIRST, then gather bottom-first (i=0 -> i=53)!
       const unTiltP = easeInOutCubic(segment(t, 6.55, 6.92));
@@ -1900,6 +2053,7 @@ function evaluateTableSpiral(t: number, seed: number): FrameState {
 
 function evaluateGrandFinale(t: number, opts?: EvaluateActOptions): FrameState {
   const seed = resolveSeed(opts?.seed);
+  const organic = resolveOrganic(opts?.organic);
   const heroIndex = resolveHeroIndex(opts?.selectedCardIndex, HERO_JOKER_INDEX);
   const poses: CardPose[] = new Array(DECK_SIZE);
 
@@ -1907,8 +2061,8 @@ function evaluateGrandFinale(t: number, opts?: EvaluateActOptions): FrameState {
   const uprightRx = Math.PI / 2 - 0.2;
 
   for (let i = 0; i < DECK_SIZE; i++) {
-    const spread = threeRowSpreadLayout(i, seed);
-    const sq = tightBlockOffset(i, seed);
+    const spread = threeRowSpreadLayout(i, seed, organic);
+    const sq = tightBlockOffset(i, seed, organic);
     // Top cards peel off the deck FIRST so lower cards never clip upward through unmoved top cards!
     const delay = (1 - i / (DECK_SIZE - 1)) * 0.22;
     const burstP = easeOutQuart(segment(t, delay, delay + 1.24));
@@ -1999,17 +2153,26 @@ function evaluateGrandFinale(t: number, opts?: EvaluateActOptions): FrameState {
 type ActEvaluator = (localTime: number, opts?: EvaluateActOptions) => FrameState;
 
 const ACT_EVALUATORS: Record<EffectId, ActEvaluator> = {
-  'three-row-gather': (t, opts) => evaluateThreeRowGather(t, resolveSeed(opts?.seed)),
-  'charlier-sybil': (t, opts) => evaluateCharlierSybil(t, resolveSeed(opts?.seed)),
-  'riffle-bridge': (t, opts) => evaluateRiffleBridge(t, resolveSeed(opts?.seed)),
-  'ribbon-wave': (t, opts) => evaluateRibbonWave(t, resolveSeed(opts?.seed)),
-  'thumb-fan': (t, opts) => evaluateThumbFan(t, resolveSeed(opts?.seed)),
-  'card-spring': (t, opts) => evaluateCardSpring(t, resolveSeed(opts?.seed)),
+  'three-row-gather': (t, opts) =>
+    evaluateThreeRowGather(t, resolveSeed(opts?.seed), resolveOrganic(opts?.organic)),
+  'charlier-sybil': (t, opts) =>
+    evaluateCharlierSybil(t, resolveSeed(opts?.seed), resolveOrganic(opts?.organic)),
+  'riffle-bridge': (t, opts) =>
+    evaluateRiffleBridge(t, resolveSeed(opts?.seed), resolveOrganic(opts?.organic)),
+  'ribbon-wave': (t, opts) =>
+    evaluateRibbonWave(t, resolveSeed(opts?.seed), resolveOrganic(opts?.organic)),
+  'thumb-fan': (t, opts) =>
+    evaluateThumbFan(t, resolveSeed(opts?.seed), resolveOrganic(opts?.organic)),
+  'card-spring': (t, opts) =>
+    evaluateCardSpring(t, resolveSeed(opts?.seed), resolveOrganic(opts?.organic)),
   'spin-snap-change': (t, opts) => evaluateSpinSnapChange(t, opts),
-  'texas-holdem': (t, opts) => evaluateTexasHoldem(t, resolveSeed(opts?.seed)),
+  'texas-holdem': (t, opts) =>
+    evaluateTexasHoldem(t, resolveSeed(opts?.seed), resolveOrganic(opts?.organic)),
   'corner-peel': (t, opts) => evaluateCornerPeel(t, opts),
-  'four-seat-deal': (t, opts) => evaluateFourSeatDeal(t, resolveSeed(opts?.seed)),
-  'table-spiral': (t, opts) => evaluateTableSpiral(t, resolveSeed(opts?.seed)),
+  'four-seat-deal': (t, opts) =>
+    evaluateFourSeatDeal(t, resolveSeed(opts?.seed), resolveOrganic(opts?.organic)),
+  'table-spiral': (t, opts) =>
+    evaluateTableSpiral(t, resolveSeed(opts?.seed), resolveOrganic(opts?.organic)),
   'grand-finale': (t, opts) => evaluateGrandFinale(t, opts),
 };
 

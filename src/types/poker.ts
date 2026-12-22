@@ -143,6 +143,24 @@ export interface SoundCue {
   pitch?: number;
 }
 
+export interface OrganicParams {
+  /** Position lateral/radial scatter & hand-sweep drift multiplier (0..2.5, default 1.0) */
+  positionJitter: number;
+  /** Yaw/pitch/roll angle imperfection multiplier (0..2.5, default 1.0) */
+  angleJitter: number;
+  /** Flip wave speed hesitation, clump stagger & reveal timing jitter (0..2.5, default 1.0) */
+  flipTimingJitter: number;
+  /** Flip lift height, roll arc, spring peak & paper flex variation (0..2.5, default 1.0) */
+  flipArcJitter: number;
+}
+
+export const DEFAULT_ORGANIC_PARAMS: OrganicParams = {
+  positionJitter: 1.0,
+  angleJitter: 1.0,
+  flipTimingJitter: 1.0,
+  flipArcJitter: 1.0,
+};
+
 export interface FrameState {
   poses: CardPose[];
   camera: CameraPose;

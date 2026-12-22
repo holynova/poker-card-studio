@@ -349,6 +349,31 @@ describe('poker choreography acts', () => {
     const springReturnMid = evaluateAct('card-spring', 5.9);
     expect(springReturnMid.poses[0].rot[2]).toBeLessThan(-0.5);
   });
+
+  it('scales spread & flip randomness responsively via live OrganicParams sliders', () => {
+    const neat = evaluateAct('table-spiral', 3.1, {
+      seed: 137,
+      organic: { positionJitter: 0, angleJitter: 0, flipTimingJitter: 0, flipArcJitter: 0 },
+    });
+    const loose = evaluateAct('table-spiral', 3.1, {
+      seed: 137,
+      organic: { positionJitter: 2.0, angleJitter: 2.0, flipTimingJitter: 2.0, flipArcJitter: 2.0 },
+    });
+    assertValidFrame(neat);
+    assertValidFrame(loose);
+
+    let radiusSpreadNeat = 0;
+    let radiusSpreadLoose = 0;
+    let flipDiff = 0;
+    for (let i = 0; i < DECK_SIZE; i++) {
+      radiusSpreadNeat += Math.abs(Math.hypot(neat.poses[i].pos[0], neat.poses[i].pos[2]) - 2.18);
+      radiusSpreadLoose += Math.abs(Math.hypot(loose.poses[i].pos[0], loose.poses[i].pos[2]) - 2.18);
+      flipDiff += Math.abs(neat.poses[i].rot[2] - loose.poses[i].rot[2]);
+    }
+    expect(radiusSpreadNeat).toBeLessThan(0.001);
+    expect(radiusSpreadLoose).toBeGreaterThan(1.0);
+    expect(flipDiff).toBeGreaterThan(0.5);
+  });
 });
 
 describe('timeline, showreel, blending, and sound cues', () => {

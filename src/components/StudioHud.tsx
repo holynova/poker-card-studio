@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
+  Copy,
   Eye,
   EyeOff,
   Layers,
@@ -8,6 +9,7 @@ import {
   Play,
   RotateCcw,
   Shuffle,
+  SlidersHorizontal,
   Sparkles,
   SunMedium,
   Volume2,
@@ -17,6 +19,7 @@ import {
 import {
   BACK_STYLES,
   BackStyleId,
+  DEFAULT_ORGANIC_PARAMS,
   EffectId,
   EFFECTS,
   FACE_STYLES,
@@ -24,6 +27,7 @@ import {
   getEffectMeta,
   LIGHTING_PRESETS,
   LightingPresetId,
+  OrganicParams,
   PlaybackMode,
   TOTAL_SHOWREEL_DURATION,
 } from '../types/poker';
@@ -57,7 +61,38 @@ interface StudioHudProps {
   onClearSelectedCard: () => void;
   onResetCamera: () => void;
   onRandomizeFeel: () => void;
+  onSetOrganicParams: (patch: Partial<OrganicParams>) => void;
+  onResetOrganicParams: () => void;
 }
+
+const ORGANIC_PRESETS: ReadonlyArray<{
+  label: string;
+  params: OrganicParams;
+}> = [
+  {
+    label: '极简整齐',
+    params: { positionJitter: 0.15, angleJitter: 0.15, flipTimingJitter: 0.15, flipArcJitter: 0.15 },
+  },
+  {
+    label: '真实手感',
+    params: { ...DEFAULT_ORGANIC_PARAMS },
+  },
+  {
+    label: '随性散落',
+    params: { positionJitter: 1.75, angleJitter: 1.85, flipTimingJitter: 1.65, flipArcJitter: 1.6 },
+  },
+];
+
+const ORGANIC_SLIDERS: ReadonlyArray<{
+  key: keyof OrganicParams;
+  label: string;
+  hint: string;
+}> = [
+  { key: 'positionJitter', label: '位置散落度', hint: '展牌、螺旋半径与落点偏移' },
+  { key: 'angleJitter', label: '偏角歪斜度', hint: '单牌朝向偏转与倾斜误差' },
+  { key: 'flipTimingJitter', label: '翻牌节奏抖动', hint: '波浪/螺旋顿挫与亮底时间差' },
+  { key: 'flipArcJitter', label: '翻牌弧度弹性', hint: '翻起高度、弹跳与纸张微弯' },
+];
 
 const SHORT_EFFECT_LABELS: Record<EffectId, string> = {
   'three-row-gather': '三行展牌',
@@ -101,13 +136,19 @@ export const StudioHud: React.FC<StudioHudProps> = ({
   onClearSelectedCard,
   onResetCamera,
   onRandomizeFeel,
+  onSetOrganicParams,
+  onResetOrganicParams,
 }) => {
   const [styleOpen, setStyleOpen] = useState(false);
   const [lightOpen, setLightOpen] = useState(false);
+  const [organicOpen, setOrganicOpen] = useState(false);
+  const [copiedParams, setCopiedParams] = useState(false);
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const styleBtnRef = useRef<HTMLButtonElement | null>(null);
   const lightPopoverRef = useRef<HTMLDivElement | null>(null);
   const lightBtnRef = useRef<HTMLButtonElement | null>(null);
+  const organicPopoverRef = useRef<HTMLDivElement | null>(null);
+  const organicBtnRef = useRef<HTMLButtonElement | null>(null);
   const scrubRef = useRef<HTMLDivElement | null>(null);
   const isScrubbingRef = useRef(false);
 
@@ -141,7 +182,7 @@ export const StudioHud: React.FC<StudioHudProps> = ({
 
   // Close popovers on outside click or Escape
   useEffect(() => {
-    if (!styleOpen && !lightOpen) return;
+    if (!styleOpen && !lightOpen && !organicOpen) return;
     const handleDown = (e: MouseEvent) => {
       const target = e.target as Node;
       if (
@@ -162,11 +203,21 @@ export const StudioHud: React.FC<StudioHudProps> = ({
       ) {
         setLightOpen(false);
       }
+      if (
+        organicOpen &&
+        organicPopoverRef.current &&
+        !organicPopoverRef.current.contains(target) &&
+        organicBtnRef.current &&
+        !organicBtnRef.current.contains(target)
+      ) {
+        setOrganicOpen(false);
+      }
     };
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setStyleOpen(false);
         setLightOpen(false);
+        setOrganicOpen(false);
       }
     };
     window.addEventListener('mousedown', handleDown);
@@ -175,7 +226,27 @@ export const StudioHud: React.FC<StudioHudProps> = ({
       window.removeEventListener('mousedown', handleDown);
       window.removeEventListener('keydown', handleKey);
     };
-  }, [styleOpen, lightOpen]);
+  }, [styleOpen, lightOpen, organicOpen]);
+
+  const isOrganicCustomized = useMemo(() => {
+    const o = snapshot.organicParams;
+    return (
+      Math.abs(o.positionJitter - 1) > 0.01 ||
+      Math.abs(o.angleJitter - 1) > 0.01 ||
+      Math.abs(o.flipTimingJitter - 1) > 0.01 ||
+      Math.abs(o.flipArcJitter - 1) > 0.01
+    );
+  }, [snapshot.organicParams]);
+
+  const handleCopyOrganicParams = () => {
+    const o = snapshot.organicParams;
+    const summary = `位置=${o.positionJitter.toFixed(2)}, 偏角=${o.angleJitter.toFixed(2)}, 节奏=${o.flipTimingJitter.toFixed(2)}, 弧度=${o.flipArcJitter.toFixed(2)}, 种子=${snapshot.seed}`;
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(summary).catch(() => {});
+    }
+    setCopiedParams(true);
+    window.setTimeout(() => setCopiedParams(false), 1600);
+  };
 
   const currentDuration =
     snapshot.mode === 'showreel' ? snapshot.totalDuration : snapshot.actDuration;
@@ -312,13 +383,20 @@ export const StudioHud: React.FC<StudioHudProps> = ({
           )}
 
           <button
+            ref={organicBtnRef}
             type="button"
-            className="glass-btn"
-            onClick={onRandomizeFeel}
-            title="随机切换手牌自然散布与节奏 (S)"
+            className={`glass-btn ${organicOpen ? 'glass-btn--active' : ''}`}
+            onClick={() => {
+              setStyleOpen(false);
+              setLightOpen(false);
+              setOrganicOpen((v) => !v);
+            }}
+            aria-expanded={organicOpen}
+            title="调节翻牌与散牌随机度参数 (按 S 换种子)"
           >
-            <Shuffle size={14} />
-            <span className="hide-sm">随机手感</span>
+            <SlidersHorizontal size={14} />
+            <span className="hide-sm">随机度</span>
+            {isOrganicCustomized && <span className="organic-dot" aria-hidden="true" />}
           </button>
 
           <button
@@ -327,6 +405,7 @@ export const StudioHud: React.FC<StudioHudProps> = ({
             className={`glass-btn ${lightOpen ? 'glass-btn--active' : ''}`}
             onClick={() => {
               setStyleOpen(false);
+              setOrganicOpen(false);
               setLightOpen((v) => !v);
             }}
             aria-expanded={lightOpen}
@@ -352,6 +431,7 @@ export const StudioHud: React.FC<StudioHudProps> = ({
             className={`glass-btn ${styleOpen ? 'glass-btn--active' : ''}`}
             onClick={() => {
               setLightOpen(false);
+              setOrganicOpen(false);
               setStyleOpen((v) => !v);
             }}
             aria-expanded={styleOpen}
@@ -392,6 +472,105 @@ export const StudioHud: React.FC<StudioHudProps> = ({
               <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z" />
             </svg>
           </a>
+
+          {/* Organic Randomness Sliders Popover */}
+          {organicOpen && (
+            <div
+              ref={organicPopoverRef}
+              className="style-popover organic-popover"
+              role="dialog"
+              aria-label="调节翻牌与手感随机度"
+            >
+              <div className="style-popover__header">
+                <span className="style-popover__title">手感与翻牌随机度 (种子 #{snapshot.seed})</span>
+                <button
+                  type="button"
+                  className="popover-close"
+                  onClick={() => setOrganicOpen(false)}
+                  aria-label="关闭随机度面板"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+
+              <div className="organic-presets">
+                {ORGANIC_PRESETS.map((preset) => {
+                  const active =
+                    Math.abs(snapshot.organicParams.positionJitter - preset.params.positionJitter) < 0.03 &&
+                    Math.abs(snapshot.organicParams.angleJitter - preset.params.angleJitter) < 0.03 &&
+                    Math.abs(snapshot.organicParams.flipTimingJitter - preset.params.flipTimingJitter) < 0.03 &&
+                    Math.abs(snapshot.organicParams.flipArcJitter - preset.params.flipArcJitter) < 0.03;
+                  return (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      className={`organic-preset-btn ${active ? 'organic-preset-btn--active' : ''}`}
+                      onClick={() => onSetOrganicParams(preset.params)}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="organic-sliders">
+                {ORGANIC_SLIDERS.map(({ key, label, hint }) => {
+                  const val = snapshot.organicParams[key];
+                  return (
+                    <label key={key} className="organic-slider-row">
+                      <div className="organic-slider-row__head">
+                        <span className="organic-slider-row__label">{label}</span>
+                        <span className="organic-slider-row__val">{val.toFixed(2)}×</span>
+                      </div>
+                      <input
+                        type="range"
+                        className="organic-range"
+                        min={0}
+                        max={2.5}
+                        step={0.05}
+                        value={val}
+                        onChange={(e) =>
+                          onSetOrganicParams({ [key]: parseFloat(e.target.value) })
+                        }
+                        aria-label={label}
+                      />
+                      <span className="organic-slider-row__hint">{hint}</span>
+                    </label>
+                  );
+                })}
+              </div>
+
+              <div className="organic-footer">
+                <button
+                  type="button"
+                  className="organic-action-btn"
+                  onClick={onRandomizeFeel}
+                  title="换一组新的随机种子 (快捷键 S)"
+                >
+                  <Shuffle size={12} />
+                  <span>换种子</span>
+                </button>
+                <button
+                  type="button"
+                  className="organic-action-btn"
+                  onClick={onResetOrganicParams}
+                  title="恢复默认 1.00×"
+                >
+                  <RotateCcw size={12} />
+                  <span>重置</span>
+                </button>
+                <button
+                  type="button"
+                  className="organic-action-btn organic-action-btn--primary"
+                  onClick={handleCopyOrganicParams}
+                  title="复制当前参数值以便发给我微调默认手感"
+                >
+                  {copiedParams ? <Check size={12} /> : <Copy size={12} />}
+                  <span>{copiedParams ? '已复制' : '复制参数'}</span>
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Lighting & Tabletop Popover */}
           {lightOpen && (

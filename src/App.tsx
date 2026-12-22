@@ -5,12 +5,14 @@ import { BACK_STYLE_ASSET_URL, FACE_STYLE_ASSET_DIR } from './textures/textureCa
 import {
   BACK_STYLES,
   BackStyleId,
+  DEFAULT_ORGANIC_PARAMS,
   EffectId,
   EFFECTS,
   FACE_STYLES,
   FaceStyleId,
   LIGHTING_PRESETS,
   LightingPresetId,
+  OrganicParams,
   PlaybackMode,
   TOTAL_SHOWREEL_DURATION,
 } from './types/poker';
@@ -33,6 +35,7 @@ const INITIAL_SNAPSHOT: StageSnapshot = {
   manualCurl: null,
   hasCameraOffset: false,
   seed: 137,
+  organicParams: { ...DEFAULT_ORGANIC_PARAMS },
 };
 
 const SPEED_OPTIONS = [0.5, 1.0, 1.5] as const;
@@ -126,6 +129,14 @@ export const App: React.FC = () => {
 
   const handleRandomizeFeel = useCallback(() => {
     stageRef.current?.randomizeHandFeel();
+  }, []);
+
+  const handleSetOrganicParams = useCallback((patch: Partial<OrganicParams>) => {
+    stageRef.current?.setOrganicParams(patch);
+  }, []);
+
+  const handleResetOrganicParams = useCallback(() => {
+    stageRef.current?.resetOrganicParams();
   }, []);
 
   const handleTogglePureMode = useCallback(() => {
@@ -227,6 +238,8 @@ export const App: React.FC = () => {
         onClearSelectedCard={handleClearSelectedCard}
         onResetCamera={handleResetCamera}
         onRandomizeFeel={handleRandomizeFeel}
+        onSetOrganicParams={handleSetOrganicParams}
+        onResetOrganicParams={handleResetOrganicParams}
       />
     </main>
   );
