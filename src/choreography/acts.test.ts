@@ -321,6 +321,34 @@ describe('poker choreography acts', () => {
       }
     }
   });
+
+  it('enforces physical domino wave propagation and flip-direction invariants', () => {
+    // Ribbon Wave: forward Left->Right (card 0 flips before card 26 before card 53)
+    const ribbonFwd = evaluateAct('ribbon-wave', 4.15);
+    expect(ribbonFwd.poses[0].rot[2]).toBeLessThan(ribbonFwd.poses[26].rot[2]);
+    expect(ribbonFwd.poses[26].rot[2]).toBeLessThan(ribbonFwd.poses[53].rot[2]);
+    // Ribbon Wave: reverse Right->Left (card 53 flips face-down before card 26 before card 0)
+    const ribbonRev = evaluateAct('ribbon-wave', 7.45);
+    expect(ribbonRev.poses[53].rot[2]).toBeGreaterThan(ribbonRev.poses[26].rot[2]);
+    expect(ribbonRev.poses[26].rot[2]).toBeGreaterThan(ribbonRev.poses[0].rot[2]);
+
+    // Table Spiral: forward Clockwise (0 -> 26 -> 53), reverse Counter-Clockwise (53 -> 26 -> 0)
+    const spiralFwd = evaluateAct('table-spiral', 3.1);
+    expect(spiralFwd.poses[0].rot[2]).toBeLessThan(spiralFwd.poses[26].rot[2]);
+    expect(spiralFwd.poses[26].rot[2]).toBeLessThan(spiralFwd.poses[53].rot[2]);
+    const spiralRev = evaluateAct('table-spiral', 5.7);
+    expect(spiralRev.poses[53].rot[2]).toBeGreaterThan(spiralRev.poses[26].rot[2]);
+    expect(spiralRev.poses[26].rot[2]).toBeGreaterThan(spiralRev.poses[0].rot[2]);
+
+    // Thumb Fan: top card (i=0) fans to negative yaw so all 53 underneath cards expose top-left corner indices
+    const fan = evaluateAct('thumb-fan', 3.0);
+    expect(fan.poses[0].rot[1]).toBeLessThan(fan.poses[26].rot[1]);
+    expect(fan.poses[26].rot[1]).toBeLessThan(fan.poses[53].rot[1]);
+
+    // Card Spring return flip: moving Left -> Right rolls clockwise (rz < 0 mid-flip)
+    const springReturnMid = evaluateAct('card-spring', 5.9);
+    expect(springReturnMid.poses[0].rot[2]).toBeLessThan(-0.5);
+  });
 });
 
 describe('timeline, showreel, blending, and sound cues', () => {

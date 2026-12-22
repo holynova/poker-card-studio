@@ -208,6 +208,7 @@ function rigidStackFlip(
   hopHeight: number,
   fromFaceDown: boolean,
   flutter = 0,
+  flipDirection?: 1 | -1,
 ): { x: number; y: number; z: number; rz: number } {
   const p = clamp01(flipProgress);
   const midY = (pileSize / 2) * CARD_THICKNESS;
@@ -215,10 +216,12 @@ function rigidStackFlip(
   const air = Math.sin(Math.PI * p);
   const effectiveDy = dy * (1 + flutter * air);
   const theta = Math.PI * p;
-  const rz = fromFaceDown ? Math.PI - theta : theta;
-  // Right-handed Rz(delta) on (0, effectiveDy, 0):
-  // delta = -theta when fromFaceDown (PI -> 0), +theta when faceUp (0 -> PI)
-  const delta = fromFaceDown ? -theta : theta;
+  // Direction: -1 = clockwise (top moves toward +X / right), +1 = counter-clockwise (top moves toward -X / left)
+  const dir: 1 | -1 = flipDirection ?? (fromFaceDown ? -1 : 1);
+  const delta = dir * theta;
+  const rawRz = (fromFaceDown ? Math.PI : 0) + delta;
+  // Normalize final rested angle cleanly to exact 0 or +PI so sequential act boundaries stay 100% continuous
+  const rz = p >= 1 ? (fromFaceDown ? 0 : Math.PI) : rawRz;
   const rxOffset = -effectiveDy * Math.sin(delta);
   const ryOffset = effectiveDy * Math.cos(delta);
   const hop = hopHeight * air;
@@ -732,18 +735,39 @@ function evaluateRiffleBridge(t: number, seed: number): FrameState {
 }
 
 // ============================================================================
-// ACT 4: ribbon-wave (10.5s) — Mathematically Zero-Clip Hinged Domino Wave
+// ACT 4: ribbon-wave (10.5s) — Physical Pendulum-Domino Wave (Left->Right & Right->Left)
 // ============================================================================
+
+/**
+ * Exact physical domino-wave angle profile solving d(theta)/di = +k * sin(theta):
+ *   theta(u) = 2 * atan(exp(-k * u)), clamped smoothly to [restShingle, PI - restShingle].
+ * Because d(theta)/di = k * sin(theta) < dx * sin(theta), adjacent cards NEVER intersect
+ * even while the wave travels in the exact physical push direction (Left->Right falling right,
+ * and Right->Left falling left) with cards pivoting cleanly in place!
+ */
+function physicalDominoAngle(
+  cardPos: number,
+  totalCards: number,
+  waveProgress01: number,
+  k: number,
+  restShingle: number,
+): number {
+  const p = clamp01(waveProgress01);
+  if (p <= 0) return Math.PI - restShingle;
+  if (p >= 1) return restShingle;
+  const uEdge = -Math.log(Math.tan(restShingle * 0.5)) / k;
+  const waveHead = -uEdge + p * (totalCards - 1 + 2 * uEdge);
+  const raw = 2 * Math.atan(Math.exp(-k * (waveHead - cardPos)));
+  return clamp(raw, restShingle, Math.PI - restShingle);
+}
 
 function evaluateRibbonWave(t: number, seed: number): FrameState {
   const poses: CardPose[] = new Array(DECK_SIZE);
-  // Exact shingle hinge geometry:
-  // Hinge H_i spans [-4.25, +4.25] (dx = 0.1604). With restShingle = 0.056 rad:
-  // adjacent separation along normal = dx * sin(0.056) = 0.0090 > CARD_THICKNESS (0.0056)!
-  // Center = (H_i + 0.5*cos(rz), baseY + 0.5*sin(rz)), so during right-to-left forward wave (rz: PI-s -> s)
-  // AND left-to-right reverse wave (rz: s -> PI-s), rz_j <= rz_i for all j > i -> cot(rz_j) >= cot(rz_i)
-  // -> x_j - x_i >= H_j - H_i > 0 at EVERY height y (ZERO card intersection by theorem!).
-  const restShingle = 0.056;
+  // Center-pivoted domino ribbon spread (dx = 9.10 / 53 = 0.1717):
+  // - Forward wave (2.7..5.65s): Left->Right (i=0 -> i=53), cards fall clockwise to the RIGHT (PI-s -> s)!
+  // - Reverse wave (6.3..8.68s): Right->Left (i=53 -> i=0), cards fall counter-clockwise to the LEFT (s -> PI-s)!
+  const restShingle = 0.078;
+  const waveK = 0.095;
   const baseY = 0.012;
   const curveSkew = org(seed, 0, 40) * 0.04;
 
@@ -751,14 +775,12 @@ function evaluateRibbonWave(t: number, seed: number): FrameState {
     const u = (i / (DECK_SIZE - 1)) * 2 - 1;
     const sq = tightBlockOffset(i, seed);
 
-    // Smooth correlated hand-sweep contour in Z (constant ry=0 keeps hinged planes strictly parallel!)
     const sweepZ = handSweepWave(seed, u, 42) * 0.04;
-    const hingeX = u * 4.55;
+    const ribbonX = u * 4.55;
     const ribbonZ = 0.28 * (u * u - 0.35) + u * curveSkew + sweepZ;
 
     const restRzDown = Math.PI - restShingle;
-    const restXDown = hingeX + 0.5 * Math.cos(restRzDown);
-    const restYDown = baseY + 0.5 * Math.sin(restRzDown);
+    const restY = baseY + 0.5 * Math.sin(restShingle);
 
     let x = sq.dx;
     let y = stackY(i);
@@ -768,52 +790,45 @@ function evaluateRibbonWave(t: number, seed: number): FrameState {
     let rz = Math.PI;
 
     if (t < 2.7) {
-      // Top card (i = 53) slides out FIRST to rightmost slot -> bottom card (i = 0) slides LAST to leftmost!
-      // Keep flat while stacked at center, tilt gently into restShingle ONLY once separated!
+      // Sweep cleanly from center deck into left-to-right shingled ribbon (i=53 leads rightmost -> i=0 leftmost)
       const orderTopFirst = DECK_SIZE - 1 - i;
       const spreadP = easeOutCubic(
         staggerProgress(t, orderTopFirst, DECK_SIZE, 0.0, 1.55, 0.85),
       );
       const tiltP = easeInOutCubic(segment(t, 1.55, 2.25));
       const flatRibbonY = stackY(i);
-      const flatRibbonX = hingeX - 0.5;
 
-      x = lerp(sq.dx, lerp(flatRibbonX, restXDown, tiltP), spreadP);
+      x = lerp(sq.dx, ribbonX, spreadP);
       z = lerp(sq.dz, ribbonZ, spreadP);
-      y = lerp(stackY(i), lerp(flatRibbonY, restYDown, tiltP), spreadP);
+      y = lerp(stackY(i), lerp(flatRibbonY, restY, tiltP), spreadP);
       ry = lerp(sq.dry, 0, spreadP);
       rz = lerp(Math.PI, restRzDown, tiltP * spreadP);
     } else if (t < 6.3) {
-      // Forward domino wave: rightmost top card (i = 53) flips FIRST -> leftmost (i = 0) flips LAST!
-      const waveIdx = DECK_SIZE - 1 - i;
-      const w = staggerProgress(t, waveIdx, DECK_SIZE, 2.7, 5.4, 1.05);
-      const fp = easeInOutCubic(w);
-      rz = lerp(restRzDown, restShingle, fp);
-      x = hingeX + 0.5 * Math.cos(rz);
+      // Forward physical domino wave: LEFT -> RIGHT (i = 0 pushes i = 1 -> ... -> i = 53), falling RIGHT!
+      const wp = segment(t, 2.7, 5.65);
+      rz = physicalDominoAngle(i, DECK_SIZE, wp, waveK, restShingle);
+      x = ribbonX;
       y = baseY + 0.5 * Math.sin(rz);
       z = ribbonZ;
       ry = 0;
     } else if (t < 8.7) {
-      // Reverse domino wave: leftmost top card (i = 0) flips back FIRST -> rightmost (i = 53) flips LAST!
-      const w = staggerProgress(t, i, DECK_SIZE, 6.3, 8.65, 0.96);
-      const fp = easeInOutCubic(w);
-      rz = lerp(restShingle, restRzDown, fp);
-      x = hingeX + 0.5 * Math.cos(rz);
+      // Reverse physical domino wave: RIGHT -> LEFT (i = 53 pushes i = 52 -> ... -> i = 0), falling LEFT!
+      const wp = segment(t, 6.3, 8.68);
+      const revIdx = DECK_SIZE - 1 - i;
+      rz = Math.PI - physicalDominoAngle(revIdx, DECK_SIZE, wp, waveK, restShingle);
+      x = ribbonX;
       y = baseY + 0.5 * Math.sin(rz);
       z = ribbonZ;
       ry = 0;
     } else {
-      // Flatten ribbon to monotonic flat stack height FIRST (8.7..9.15), then gather bottom-first (i=0 -> i=53)!
+      // Flatten back to monotonic stack heights FIRST, then gather bottom-first (i=0 -> i=53)!
       const unTiltP = easeInOutCubic(segment(t, 8.7, 9.12));
       const gatherP = easeInOutCubic(
         staggerProgress(t, i, DECK_SIZE, 9.05, 10.42, 0.85),
       );
-      const flatX = hingeX - 0.5;
-      const flatY = stackY(i);
-      const curStartX = lerp(restXDown, flatX, unTiltP);
-      const curStartY = lerp(restYDown, flatY, unTiltP);
+      const curStartY = lerp(restY, stackY(i), unTiltP);
 
-      x = lerp(curStartX, sq.dx, gatherP);
+      x = lerp(ribbonX, sq.dx, gatherP);
       z = lerp(ribbonZ, sq.dz, gatherP);
       y = lerp(curStartY, stackY(i), gatherP);
       ry = lerp(0, sq.dry, gatherP);
@@ -872,7 +887,7 @@ function evaluateThumbFan(t: number, seed: number): FrameState {
   const poses: CardPose[] = new Array(DECK_SIZE);
   const pivotX = 0;
   const pivotZ = 0.88;
-  const fanHalfSpan = 1.5 + org(seed, 2, 120) * 0.04;
+  const fanHalfSpan = 1.62 + org(seed, 2, 120) * 0.04;
 
   // Real thumb fan: pivot is PINNED tight; only gentle low-frequency pressure breath along the arc!
   const weights = new Float32Array(DECK_SIZE);
@@ -893,6 +908,8 @@ function evaluateThumbFan(t: number, seed: number): FrameState {
   for (let i = 0; i < DECK_SIZE; i++) {
     const faceUpOrder = DECK_SIZE - 1 - i;
     const sq = tightBlockOffset(i, seed);
+    // Index-exposing fan direction: top card (i=0, 6♠) fans to RIGHT (-fanHalfSpan)
+    // while all 53 cards underneath extend LEFT (+fanHalfSpan), cleanly revealing every top-left corner index!
     const targetAngle = lerp(-fanHalfSpan, fanHalfSpan, fanU[i]);
     // Pinned thumb grip: hairline radial tolerance so the inner fan ring stays smooth & tidy!
     const radialSlip = orgSoft(seed, i, 123) * 0.01;
@@ -900,15 +917,16 @@ function evaluateThumbFan(t: number, seed: number): FrameState {
     if (t < 1.0) {
       const p = easeInOutCubic(segment(t, 0.0, 1.0));
       const airHold = 1 - Math.sin(Math.PI * p);
+      const rollShift = 0.14 * Math.sin(Math.PI * p);
       const f = rigidStackFlip(
         i,
         DECK_SIZE,
-        sq.dx * airHold,
+        sq.dx * airHold + rollShift,
         sq.dz * airHold,
         p,
-        1.1,
+        0.62,
         true,
-        0.05,
+        0.025,
       );
       poses[i] = makePose([f.x, f.y, f.z], [0, sq.dry * airHold, f.rz]);
     } else if (t < 5.1) {
@@ -936,15 +954,16 @@ function evaluateThumbFan(t: number, seed: number): FrameState {
     } else {
       const p = easeInOutCubic(segment(t, 5.1, 6.5));
       const airHold = 1 - Math.sin(Math.PI * p);
+      const rollShift = -0.14 * Math.sin(Math.PI * p);
       const f = rigidStackFlip(
         faceUpOrder,
         DECK_SIZE,
-        sq.dx * airHold,
+        sq.dx * airHold + rollShift,
         sq.dz * airHold,
         p,
-        1.1,
+        0.62,
         false,
-        0.05,
+        0.025,
       );
       poses[i] = makePose([f.x, f.y, f.z], [0, sq.dry * airHold, f.rz]);
     }
@@ -1050,11 +1069,12 @@ function evaluateCardSpring(t: number, seed: number): FrameState {
       const ry = lerp(catchRy, sq.dry, tidy);
       poses[i] = makePose([x, stackY(landSlot), z], [0, ry, 0]);
     } else {
+      // Moving LEFT (-2.15) -> CENTER (0): roll CLOCKWISE (-1) in exact travel direction & natural left-hand pronation!
       const p = easeInOutCubic(segment(t, 5.3, 6.5));
       const airHold = 1 - Math.sin(Math.PI * p);
       const cx = lerp(endX, 0, p) + sq.dx * airHold;
       const cz = lerp(laneZ, 0, p) + sq.dz * airHold;
-      const f = rigidStackFlip(landSlot, DECK_SIZE, cx, cz, p, 0.98, false, 0.06);
+      const f = rigidStackFlip(landSlot, DECK_SIZE, cx, cz, p, 0.78, false, 0.03, -1);
       poses[i] = makePose([f.x, f.y, f.z], [0, sq.dry * airHold, f.rz]);
     }
   }
@@ -1205,13 +1225,21 @@ function evaluateSpinSnapChange(t: number, opts?: EvaluateActOptions): FrameStat
       { scale: 1.03 },
     );
   } else {
-    // 5.85 - 7.2s: Flip face-down and glide smoothly back onto top of deck
+    // 5.85 - 7.2s: Flip face-down seamlessly from hover pose and glide back onto top of deck
+    const htEnd = 5.85 - 4.25;
+    const hoverEndPos: Vec3 = [
+      stagePos[0] + Math.sin(htEnd * 0.9 + seed) * 0.035,
+      stagePos[1] + Math.sin(htEnd * 1.65 + seed) * 0.055,
+      stagePos[2],
+    ];
+    const hoverEndRx = uprightRx + Math.cos(htEnd * 1.1) * 0.05;
+    const hoverEndRy = Math.sin(htEnd * 1.35) * 0.14;
     const flipBack = easeInOutCubic(segment(t, 5.85, 6.55));
     const land = easeInOutCubic(segment(t, 6.08, 7.18));
     poses[heroB] = makePose(
-      lerpVec3(stagePos, startPosB, land),
-      [lerp(uprightRx, 0, land), lerp(0, sqB.dry, land), lerp(0, Math.PI, flipBack)],
-      { scale: lerp(1.03, 1, land) },
+      lerpVec3(hoverEndPos, startPosB, land),
+      [lerp(hoverEndRx, 0, land), lerp(hoverEndRy, sqB.dry, land), lerp(0, Math.PI, flipBack)],
+      { bendX: -0.12 * Math.sin(Math.PI * flipBack), scale: lerp(1.03, 1, land) },
     );
   }
 
@@ -1313,17 +1341,22 @@ function evaluateTexasHoldem(t: number, seed: number): FrameState {
       let y = lerp(originY, targetY, dp) + 0.42 * arc;
       let ry = lerp(sq.dry, targetRy, dp) + dealSpin * arc;
       let rz = Math.PI;
+      let bendX = 0;
 
       if (flipStart !== null && t >= flipStart) {
+        // Authentic dealer tabletop edge-turn: low rolling edge pivot with natural aerodynamic cardstock flex
         const fp = easeInOutCubic(segment(t, flipStart, flipStart + flipDur));
+        const turnArc = Math.sin(Math.PI * fp);
         rz = lerp(Math.PI, 0, fp);
-        y += 0.56 * Math.abs(Math.sin(rz));
+        y += 0.505 * Math.abs(Math.sin(rz)) + 0.03 * turnArc;
+        x += 0.14 * turnArc;
+        bendX = 0.08 * turnArc;
       }
-      poses[cardIdx] = makePose([x, y, z], [0, ry, rz]);
+      poses[cardIdx] = makePose([x, y, z], [0, ry, rz], { bendX });
       return;
     }
 
-    // Scoop back onto dealer stock strictly in ascending cardIdx order with tiered flight altitude!
+    // Scoop back onto dealer stock strictly in ascending cardIdx order with smooth mid-arc turnover!
     const sp = easeInOutCubic(segment(t, scoopStart, scoopStart + scoopDur));
     const arc = Math.sin(Math.PI * sp);
     const wasFaceUp = flipStart !== null;
@@ -1331,12 +1364,13 @@ function evaluateTexasHoldem(t: number, seed: number): FrameState {
     const endZ = curStockZ + sq.dz;
     const x = lerp(targetX, endX, sp);
     const z = lerp(targetZ, endZ, sp);
-    const rz = wasFaceUp ? lerp(0, Math.PI, easeInOutCubic(segment(t, scoopStart, scoopStart + scoopDur * 0.78))) : Math.PI;
-    const flipClear = 0.56 * Math.abs(Math.sin(rz));
+    const rz = wasFaceUp ? lerp(0, Math.PI, easeInOutCubic(segment(sp, 0.12, 0.86))) : Math.PI;
+    const flipClear = 0.52 * Math.abs(Math.sin(rz));
     const tierArc = 0.36 + (cardIdx - 42) * 0.095;
     const y = lerp(targetY, originY, sp) + Math.max(tierArc * arc, flipClear + 0.05 * arc);
     const ry = lerp(targetRy, sq.dry, sp);
-    poses[cardIdx] = makePose([x, y, z], [0, ry, rz]);
+    const bendX = wasFaceUp ? -0.08 * Math.abs(Math.sin(rz)) : 0;
+    poses[cardIdx] = makePose([x, y, z], [0, ry, rz], { bendX });
   };
 
   // 1. Hole Cards (53 South-1 Q♥, 52 North-1 A♠, 51 South-2 K♥, 50 North-2 A♦)
@@ -1541,12 +1575,22 @@ function evaluateCornerPeel(t: number, opts?: EvaluateActOptions): FrameState {
       showcasePos[2],
     ];
   } else {
+    const htEnd = 8.2 - 5.6;
+    const hoverEndPos: Vec3 = [
+      showcasePos[0] + Math.sin(htEnd * 0.83 + seed) * 0.035,
+      showcasePos[1] + Math.sin(htEnd * 1.65 + seed) * 0.055,
+      showcasePos[2],
+    ];
+    const hoverEndRx = uprightRx + Math.cos(htEnd * 1.07 + seed) * 0.055;
+    const hoverEndRy = Math.sin(htEnd * 1.38 + seed * 0.7) * 0.14;
+    const hoverEndRz = Math.sin(htEnd * 0.72 + seed) * 0.02;
     const flipBack = easeInOutCubic(segment(t, 8.2, 8.85));
     const land = easeInOutCubic(segment(t, 8.48, 9.5));
-    rz = lerp(0, Math.PI, flipBack);
-    rx = lerp(uprightRx, 0, land);
-    ry = lerp(handTiltRy, heroSq.dry, land);
-    pos = lerpVec3(showcasePos, startPos, land);
+    rz = lerp(hoverEndRz, Math.PI, flipBack);
+    rx = lerp(hoverEndRx, 0, land);
+    ry = lerp(hoverEndRy, heroSq.dry, land);
+    pos = lerpVec3(hoverEndPos, startPos, land);
+    bendX = -0.12 * Math.sin(Math.PI * flipBack);
     dofStrength = lerp(0.85, 0, easeInOutQuad(land));
   }
 
@@ -1657,21 +1701,22 @@ function evaluateFourSeatDeal(t: number, seed: number): FrameState {
       const rx = org(seed, i, 160) * 0.06 * arc;
       poses[i] = makePose([x, y, z], [rx, ry, Math.PI]);
     } else if (t < 4.4) {
-      // Square the 6-card hand COMPLETELY flat BEFORE rotating, flip crisply, then relax on landing!
+      // Square the 6-card hand flat, roll cleanly over its tabletop edge (grounded low clearance), then relax!
       const rawP = segment(t, 3.4 + seatFlipOffset, 4.28 + seatFlipOffset);
       const flipP = easeInOutCubic(segment(rawP, 0.14, 0.86));
       const squareIn = easeOutCubic(segment(rawP, 0.0, 0.14));
       const squareOut = easeInOutCubic(segment(rawP, 0.86, 1.0));
       const latScale = (1 - squareIn) + 0.48 * squareOut;
+      const rollShift = 0.14 * Math.sin(Math.PI * flipP);
       const f = rigidStackFlip(
         slot,
         CARDS_PER_SEAT,
-        seatX + jitterX * latScale,
+        seatX + jitterX * latScale + rollShift,
         seatZ + jitterZ * latScale,
         flipP,
-        1.12 + org(seed, seat, 161) * 0.08,
+        0.62 + org(seed, seat, 161) * 0.04,
         true,
-        0.35,
+        0.05,
       );
       poses[i] = makePose([f.x, f.y, f.z], [0, jitterRy * latScale, f.rz]);
     } else if (t < 5.55) {
@@ -1686,16 +1731,17 @@ function evaluateFourSeatDeal(t: number, seed: number): FrameState {
       const squareIn = easeOutCubic(segment(rawP, 0.0, 0.14));
       const squareOut = easeInOutCubic(segment(rawP, 0.86, 1.0));
       const latScale = 0.48 * ((1 - squareIn) + squareOut);
+      const rollShift = -0.14 * Math.sin(Math.PI * flipP);
       const faceUpSlot = CARDS_PER_SEAT - 1 - slot;
       const f = rigidStackFlip(
         faceUpSlot,
         CARDS_PER_SEAT,
-        seatX + jitterX * latScale,
+        seatX + jitterX * latScale + rollShift,
         seatZ + jitterZ * latScale,
         flipP,
-        1.02 + org(seed, seat, 163) * 0.08,
+        0.60 + org(seed, seat, 163) * 0.04,
         false,
-        0.3,
+        0.05,
       );
       poses[i] = makePose([f.x, f.y, f.z], [0, jitterRy * latScale, f.rz]);
     } else {
@@ -1741,87 +1787,72 @@ function evaluateFourSeatDeal(t: number, seed: number): FrameState {
 }
 
 // ============================================================================
-// ACT 11 (NEW): table-spiral (8.0s) — Circular Lotus Spread & Hinged Domino Wave
+// ACT 11 (NEW): table-spiral (8.0s) — Physical Circular Lotus Spread & Domino Wave
 // ============================================================================
 
 function evaluateTableSpiral(t: number, seed: number): FrameState {
   const poses: CardPose[] = new Array(DECK_SIZE);
-  // Open 312° lotus ring (radius 2.15) prevents the seam card 53 from colliding with card 0!
-  // Tangent spacing ds = 2.15 * (312°/53) = 0.221 -> with restShingle = 0.048 rad, normal clearance = 0.0106 > CARD_THICKNESS!
+  // Open 285° circular lotus (radius 2.18, ds = 0.206):
+  // - Forward wave (1.85..4.40s): CLOCKWISE (i=0 -> i=53), cards fall clockwise (PI-s -> s)!
+  // - Reverse wave (4.90..6.52s): COUNTER-CLOCKWISE (i=53 -> i=0), cards fall counter-clockwise (s -> PI-s)!
+  // Center-pivoted on the exact ring radius so cards roll gracefully in place with ZERO clipping!
   const ringRadius = 2.18;
-  const arcSpan = Math.PI * 1.58; // ~285° sweeping lotus crescent (clean seam opening between card 0 and card 53!)
-  const restShingle = 0.056;
+  const arcSpan = Math.PI * 1.58;
+  const restShingle = 0.080;
+  const waveK = 0.078;
   const baseY = 0.012;
 
   for (let i = 0; i < DECK_SIZE; i++) {
     const sq = tightBlockOffset(i, seed);
-    const u = i / (DECK_SIZE - 1); // 0..1 along open lotus arc
+    const u = i / (DECK_SIZE - 1);
     const theta = -Math.PI * 0.5 - arcSpan * 0.5 + u * arcSpan;
 
-    // Local +X points tangentially clockwise along (+T = (-sin(theta), cos(theta))),
-    // matching exact hinge-flip non-intersection geometry around the circle!
     const cosT = Math.cos(theta);
     const sinT = Math.sin(theta);
-    const tx = -sinT;
-    const tz = cosT;
-    const hingeX = cosT * ringRadius;
-    const hingeZ = sinT * ringRadius;
+    const ringX = cosT * ringRadius;
+    const ringZ = sinT * ringRadius;
+    // Local +X points tangentially clockwise along (+T = (-sin(theta), cos(theta))),
+    // matching exact physical domino wave around the lotus arc!
     const ringRy = -theta - Math.PI * 0.5;
 
     const restRzDown = Math.PI - restShingle;
-    const restXDown = hingeX + 0.5 * Math.cos(restRzDown) * tx;
-    const restZDown = hingeZ + 0.5 * Math.cos(restRzDown) * tz;
-    const restYDown = baseY + 0.5 * Math.sin(restRzDown);
-
-    const flatRingX = hingeX - 0.5 * tx;
-    const flatRingZ = hingeZ - 0.5 * tz;
-    const flatRingY = stackY(i);
+    const restY = baseY + 0.5 * Math.sin(restShingle);
 
     if (t < 1.85) {
-      // 0.0 - 1.45s: Top card (i = 53) glides out FIRST -> bottom card (i = 0) LAST (flat, monotonic height!)
-      // 1.40 - 1.85s: Settle gently into shingled lotus ready for domino wave
+      // 0.0 - 1.42s: Top card (i=53) glides out FIRST -> bottom card (i=0) LAST (flat, monotonic height!)
+      // 1.40 - 1.84s: Settle gently into shingled lotus ready for physical clockwise domino wave
       const orderTopFirst = DECK_SIZE - 1 - i;
       const sp = easeOutCubic(staggerProgress(t, orderTopFirst, DECK_SIZE, 0.0, 1.42, 0.72));
       const tiltP = easeInOutCubic(segment(t, 1.40, 1.84));
-      const targetX = lerp(flatRingX, restXDown, tiltP);
-      const targetZ = lerp(flatRingZ, restZDown, tiltP);
-      const targetY = lerp(flatRingY, restYDown, tiltP);
+      const targetY = lerp(stackY(i), restY, tiltP);
 
-      const x = lerp(sq.dx, targetX, sp);
-      const z = lerp(sq.dz, targetZ, sp);
+      const x = lerp(sq.dx, ringX, sp);
+      const z = lerp(sq.dz, ringZ, sp);
       const y = lerp(stackY(i), targetY, sp);
       const ry = lerp(sq.dry, ringRy, sp);
       const rz = lerp(Math.PI, restRzDown, tiltP * sp);
       poses[i] = makePose([x, y, z], [0, ry, rz]);
     } else if (t < 4.9) {
-      // 1.85 - 4.25s: Clockwise lotus domino wave — top card (i = 53) flips FIRST -> bottom (i = 0) LAST!
-      const waveIdx = DECK_SIZE - 1 - i;
-      const w = staggerProgress(t, waveIdx, DECK_SIZE, 1.85, 4.25, 0.95);
-      const fp = easeInOutCubic(w);
-      const rz = lerp(restRzDown, restShingle, fp);
-      const x = hingeX + 0.5 * Math.cos(rz) * tx;
-      const z = hingeZ + 0.5 * Math.cos(rz) * tz;
+      // 1.85 - 4.40s: Physical CLOCKWISE lotus domino wave (i=0 pushes i=1 -> ... -> i=53, falling clockwise!)
+      const wp = segment(t, 1.85, 4.40);
+      const rz = physicalDominoAngle(i, DECK_SIZE, wp, waveK, restShingle);
       const y = baseY + 0.5 * Math.sin(rz);
-      poses[i] = makePose([x, y, z], [0, ringRy, rz]);
+      poses[i] = makePose([ringX, y, ringZ], [0, ringRy, rz]);
     } else if (t < 6.55) {
-      // 4.9 - 6.50s: Counter-clockwise reverse wave — card i=0 (now on top!) flips back FIRST -> i=53 LAST!
-      const w = staggerProgress(t, i, DECK_SIZE, 4.9, 6.5, 0.85);
-      const fp = easeInOutCubic(w);
-      const rz = lerp(restShingle, restRzDown, fp);
-      const x = hingeX + 0.5 * Math.cos(rz) * tx;
-      const z = hingeZ + 0.5 * Math.cos(rz) * tz;
+      // 4.90 - 6.52s: Physical COUNTER-CLOCKWISE reverse wave (i=53 pushes i=52 -> ... -> i=0, falling counter-clockwise!)
+      const wp = segment(t, 4.9, 6.52);
+      const revIdx = DECK_SIZE - 1 - i;
+      const rz = Math.PI - physicalDominoAngle(revIdx, DECK_SIZE, wp, waveK, restShingle);
       const y = baseY + 0.5 * Math.sin(rz);
-      poses[i] = makePose([x, y, z], [0, ringRy, rz]);
+      poses[i] = makePose([ringX, y, ringZ], [0, ringRy, rz]);
     } else {
-      // 6.55 - 8.0s: Flatten to monotonic stack heights FIRST, then vortex gather bottom-first (i=0 -> i=53)!
+      // 6.55 - 8.0s: Flatten to monotonic stack heights FIRST, then gather bottom-first (i=0 -> i=53)!
       const unTiltP = easeInOutCubic(segment(t, 6.55, 6.92));
       const gp = easeInOutCubic(staggerProgress(t, i, DECK_SIZE, 6.86, 7.96, 0.72));
-      const startX = lerp(restXDown, flatRingX, unTiltP);
-      const startZ = lerp(restZDown, flatRingZ, unTiltP);
-      const startY = lerp(restYDown, flatRingY, unTiltP);
+      const startY = lerp(restY, stackY(i), unTiltP);
 
-      const x = lerp(startX, sq.dx, gp);
-      const z = lerp(startZ, sq.dz, gp);
+      const x = lerp(ringX, sq.dx, gp);
+      const z = lerp(ringZ, sq.dz, gp);
       const y = lerp(startY, stackY(i), gp);
       const ry = lerp(ringRy, sq.dry, gp);
       const rz = lerp(restRzDown, Math.PI, unTiltP);

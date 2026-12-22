@@ -9,7 +9,7 @@
 <p align="center">
   <a href="https://poker-card-studio.xiaosang.cc/"><strong>在线体验</strong></a> ·
   <a href="https://github.com/holynova/poker-card-studio"><strong>GitHub 仓库</strong></a> ·
-  <code>v1.0.0</code>
+  <code>v1.0.1</code>
 </p>
 
 <p align="center">
