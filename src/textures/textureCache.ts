@@ -24,6 +24,20 @@ const PREVIEW_HERO_CARD: CardSpec = {
   label: 'Q♥',
 };
 
+export const FACE_STYLE_ASSET_DIR: Record<FaceStyleId, string> = {
+  'china-classic': '/cards/yaoji',
+  'anglo-casino': '/cards/anglo',
+  'paris-portrait': '/cards/paris',
+  'vintage-1890': '/cards/vintage',
+};
+
+export const BACK_STYLE_ASSET_URL: Partial<Record<BackStyleId, string>> = {
+  'bicycle-rider': '/cards/backs/bicycle-rider.webp',
+  'casino-blue': '/cards/backs/casino-blue.webp',
+  'imperial-1911': '/cards/backs/imperial-1911.webp',
+  'piatnik-vintage': '/cards/backs/piatnik-vintage.webp',
+};
+
 function createCanvas(width: number, height: number): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -67,8 +81,9 @@ export class CardTextureCache {
     const texture = this.configureTexture(canvas);
     this.faceTextures.set(cacheKey, texture);
 
-    // Upgrade 'china-classic' seamlessly to the baked GitHub CC0 engraved vector WebP asset!
-    if (style === 'china-classic' && typeof Image !== 'undefined') {
+    // Upgrade seamlessly to the high-res baked classic engraved WebP asset!
+    const assetDir = FACE_STYLE_ASSET_DIR[style];
+    if (assetDir && typeof Image !== 'undefined') {
       const img = new Image();
       img.decoding = 'async';
       img.onload = () => {
@@ -79,7 +94,7 @@ export class CardTextureCache {
         c.drawImage(img, 0, 0, CARD_TEX_WIDTH, CARD_TEX_HEIGHT);
         texture.needsUpdate = true;
       };
-      img.src = `/cards/yaoji/${card.id}.webp`;
+      img.src = `${assetDir}/${card.id}.webp`;
     }
 
     return texture;
@@ -97,6 +112,22 @@ export class CardTextureCache {
 
     const texture = this.configureTexture(canvas);
     this.backTextures.set(style, texture);
+
+    const backAssetUrl = BACK_STYLE_ASSET_URL[style];
+    if (backAssetUrl && typeof Image !== 'undefined') {
+      const img = new Image();
+      img.decoding = 'async';
+      img.onload = () => {
+        if (this.backTextures.get(style) !== texture) return;
+        const c = canvas.getContext('2d');
+        if (!c) return;
+        c.clearRect(0, 0, CARD_BACK_TEX_WIDTH, CARD_BACK_TEX_HEIGHT);
+        c.drawImage(img, 0, 0, CARD_BACK_TEX_WIDTH, CARD_BACK_TEX_HEIGHT);
+        texture.needsUpdate = true;
+      };
+      img.src = backAssetUrl;
+    }
+
     return texture;
   }
 

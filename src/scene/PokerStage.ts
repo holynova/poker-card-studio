@@ -525,9 +525,10 @@ function createStudioEnvironment(renderer: THREE.WebGLRenderer): THREE.WebGLRend
 
 /**
  * Generates a realistic 3-ply blue-core playing card paper edge texture
- * (compressed beveled seams + white outer plies + authentic slate-blue Yaoji core ply).
+ * (gentle compressed beveled seams + cream-white outer plies + whisper blue-core ply).
+ * Paired with shader fwidth() Nyquist band-limiting so stacked 54-card edges stay 100% moiré-free!
  */
-function createCardEdgeTexture(): THREE.CanvasTexture | null {
+function createCardEdgeTexture(maxAnisotropy: number): THREE.CanvasTexture | null {
   if (typeof document === 'undefined') return null;
   const canvas = document.createElement('canvas');
   canvas.width = 64;
@@ -535,23 +536,27 @@ function createCardEdgeTexture(): THREE.CanvasTexture | null {
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
 
-  // Outer white paper plies
+  // Outer warm-white paper plies
   ctx.fillStyle = '#f2efe8';
   ctx.fillRect(0, 0, 64, 32);
 
-  // Micro-shaded bevel shoulder lines so every stacked & overlapping card edge reads crisply
-  ctx.fillStyle = '#d3cdc2';
-  ctx.fillRect(0, 0, 64, 4);
-  ctx.fillRect(0, 28, 64, 4);
+  // Subtle compressed bevel shoulder shading (low contrast so stacked cards never zebra-stripe)
+  ctx.fillStyle = '#e3ded4';
+  ctx.fillRect(0, 0, 64, 3);
+  ctx.fillRect(0, 29, 64, 3);
 
-  // Authentic Chinese blue-core paper center ply (蓝芯防窥纸芯)
-  ctx.fillStyle = '#9eaec2';
+  // Authentic whisper-faint blue-core paper center ply (蓝芯防窥纸芯)
+  ctx.fillStyle = '#cfd6de';
   ctx.fillRect(0, 14, 64, 4);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.anisotropy = Math.min(8, Math.max(1, maxAnisotropy));
+  tex.generateMipmaps = true;
   tex.needsUpdate = true;
   return tex;
 }
@@ -559,11 +564,11 @@ function createCardEdgeTexture(): THREE.CanvasTexture | null {
 function getEdgeColorHex(faceStyle: FaceStyleId, backStyle: BackStyleId): string {
   const faceMeta = FACE_STYLES.find((f) => f.id === faceStyle);
   const backMeta = BACK_STYLES.find((b) => b.id === backStyle);
-  if (faceStyle === 'obsidian-gold') return faceMeta?.edgeColor ?? '#c9a45c';
-  if (backStyle === 'celestial-deco') {
-    return backMeta?.edgeColor ?? '#cfa95e';
+  if (faceStyle === 'vintage-1890') return faceMeta?.edgeColor ?? '#dfd1b4';
+  if (backStyle === 'imperial-1911' || backStyle === 'piatnik-vintage') {
+    return backMeta?.edgeColor ?? '#decda8';
   }
-  return faceMeta?.edgeColor ?? '#dfca96';
+  return faceMeta?.edgeColor ?? '#f0eee8';
 }
 
 export class PokerStage {
@@ -596,8 +601,9 @@ export class PokerStage {
   private readonly textureCache: CardTextureCache;
   private readonly audio: CardAudioEngine;
 
-  // Full-resolution HDR + DepthTexture SSCS/HBAO + 2-pass selective DOF resources
+  // Full-resolution 4x MSAA HDR + 32-bit DepthTexture SSCS/HBAO + 2-pass selective DOF resources
   private readonly supportsDepthPostFx: boolean;
+  private rtColorMsaa: THREE.WebGLRenderTarget;
   private rtMain: THREE.WebGLRenderTarget;
   private rtAo: THREE.WebGLRenderTarget;
   private rtScene: THREE.WebGLRenderTarget;
@@ -619,7 +625,7 @@ export class PokerStage {
   private isPlaying = true;
   private speed = 1.0;
   private faceStyle: FaceStyleId = 'china-classic';
-  private backStyle: BackStyleId = 'yaoji-990';
+  private backStyle: BackStyleId = 'yaoji-958';
   private lightingPreset: LightingPresetId = 'warm-linen';
   private selectedCardIndex: number | null = null;
   private manualCurl: number | null = null;
@@ -694,7 +700,7 @@ export class PokerStage {
     this.envRT = createStudioEnvironment(this.renderer);
     this.scene.environment = this.envRT.texture;
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
-    this.edgeTexture = createCardEdgeTexture();
+    this.edgeTexture = createCardEdgeTexture(maxAniso);
     this.cardLinenNormalTex = createCardLinenNormalTexture(maxAniso);
     this.tableGrainTexture = createTabletopGrainTexture(maxAniso);
 
@@ -795,7 +801,7 @@ export class PokerStage {
     );
 
     const cardPaperAlbedo = new THREE.Color('#f7f5f0');
-    const linenNormalScale = new THREE.Vector2(0.032, 0.032);
+    const linenNormalScale = new THREE.Vector2(0.02, 0.02);
 
     for (let i = 0; i < DECK_SIZE; i++) {
       const spec = this.deck[i];
@@ -837,10 +843,10 @@ export class PokerStage {
         depthPacking: THREE.RGBADepthPacking,
       });
 
-      applyCardDeformShader(faceMat, uniforms, true, true);
-      applyCardDeformShader(backMat, uniforms, true, true);
-      applyCardDeformShader(edgeMat, uniforms, true, false);
-      applyCardDeformShader(depthMat, uniforms, false, false);
+      applyCardDeformShader(faceMat, uniforms, true, true, false);
+      applyCardDeformShader(backMat, uniforms, true, true, false);
+      applyCardDeformShader(edgeMat, uniforms, true, false, true);
+      applyCardDeformShader(depthMat, uniforms, false, false, false);
 
       const mesh = new THREE.Mesh(this.cardGeometry, [faceMat, backMat, edgeMat]);
       // Match choreography's exact 'YXZ' Euler convention (yaw -> pitch -> card flip)
@@ -885,8 +891,15 @@ export class PokerStage {
     const mainDepthTex = new THREE.DepthTexture(fullW, fullH, THREE.FloatType);
     mainDepthTex.minFilter = THREE.NearestFilter;
     mainDepthTex.magFilter = THREE.NearestFilter;
+    // WebGL2 hardware 4x MSAA color target eliminates geometric & stacked-edge moiré!
+    this.rtColorMsaa = new THREE.WebGLRenderTarget(fullW, fullH, {
+      ...rtOptions,
+      samples: this.supportsDepthPostFx ? 4 : 0,
+    });
+    // Lightweight 32-bit float DepthTexture target for full-res SSCS & Micro-HBAO
     this.rtMain = new THREE.WebGLRenderTarget(fullW, fullH, {
       ...rtOptions,
+      type: THREE.UnsignedByteType,
       depthTexture: mainDepthTex,
     });
     this.rtAo = new THREE.WebGLRenderTarget(fullW, fullH, {
@@ -1041,19 +1054,18 @@ export class PokerStage {
   public setFaceStyle(style: FaceStyleId): void {
     if (this.faceStyle === style) return;
     this.faceStyle = style;
-    const isObsidian = style === 'obsidian-gold';
+    const isVintage = style === 'vintage-1890';
     const edgeColor = new THREE.Color(getEdgeColorHex(this.faceStyle, this.backStyle));
 
-    const isGildedEdge = this.faceStyle === 'obsidian-gold' || this.backStyle === 'celestial-deco';
     for (let i = 0; i < DECK_SIZE; i++) {
       const rig = this.cards[i];
       rig.faceMat.map = this.textureCache.getFaceTexture(rig.spec, style);
-      rig.faceMat.roughness = isObsidian ? 0.3 : 0.38;
-      rig.faceMat.metalness = isObsidian ? 0.14 : 0.0;
-      rig.faceMat.clearcoat = isObsidian ? 0.38 : 0.24;
+      rig.faceMat.roughness = isVintage ? 0.54 : 0.4;
+      rig.faceMat.metalness = 0.0;
+      rig.faceMat.clearcoat = isVintage ? 0.14 : 0.34;
       rig.edgeMat.color.copy(edgeColor);
-      rig.edgeMat.roughness = isGildedEdge ? 0.28 : 0.72;
-      rig.edgeMat.metalness = isGildedEdge ? 0.65 : 0.02;
+      rig.edgeMat.roughness = 0.78;
+      rig.edgeMat.metalness = 0.0;
     }
     this.emitSnapshot();
   }
@@ -1062,19 +1074,18 @@ export class PokerStage {
     if (this.backStyle === style) return;
     this.backStyle = style;
     const sharedBack = this.textureCache.getBackTexture(style);
-    const isMetallic = style === 'celestial-deco';
+    const isAntique = style === 'imperial-1911' || style === 'piatnik-vintage';
     const edgeColor = new THREE.Color(getEdgeColorHex(this.faceStyle, this.backStyle));
 
-    const isGildedEdge = this.faceStyle === 'obsidian-gold' || this.backStyle === 'celestial-deco';
     for (let i = 0; i < DECK_SIZE; i++) {
       const rig = this.cards[i];
       rig.backMat.map = sharedBack;
-      rig.backMat.roughness = isMetallic ? 0.3 : 0.38;
-      rig.backMat.metalness = isMetallic ? 0.12 : 0.0;
-      rig.backMat.clearcoat = isMetallic ? 0.36 : 0.24;
+      rig.backMat.roughness = isAntique ? 0.52 : 0.4;
+      rig.backMat.metalness = 0.0;
+      rig.backMat.clearcoat = isAntique ? 0.16 : 0.34;
       rig.edgeMat.color.copy(edgeColor);
-      rig.edgeMat.roughness = isGildedEdge ? 0.28 : 0.72;
-      rig.edgeMat.metalness = isGildedEdge ? 0.65 : 0.02;
+      rig.edgeMat.roughness = 0.78;
+      rig.edgeMat.metalness = 0.0;
     }
     this.emitSnapshot();
   }
@@ -1236,6 +1247,7 @@ export class PokerStage {
     this.compositeMat.dispose();
     this.blurPassMat.dispose();
     this.blurOutputMat.dispose();
+    this.rtColorMsaa.dispose();
     this.rtMain.depthTexture?.dispose();
     this.rtMain.dispose();
     this.rtAo.dispose();
@@ -1482,19 +1494,26 @@ export class PokerStage {
   }
 
   private renderWithContactShadows(): void {
-    // Pass 1: Render linear HDR scene + 32-bit float depth buffer into full-res rtMain
+    // Pass 1a: Render 4x hardware MSAA linear HDR color (+ update directional shadow maps once)
     this.renderer.autoClear = true;
+    this.renderer.setRenderTarget(this.rtColorMsaa);
+    this.renderer.render(this.scene, this.camera);
+
+    // Pass 1b: Populate full-res 32-bit float DepthTexture (reusing already-updated shadow maps)
+    const prevShadowAuto = this.renderer.shadowMap.autoUpdate;
+    this.renderer.shadowMap.autoUpdate = false;
     this.renderer.setRenderTarget(this.rtMain);
     this.renderer.render(this.scene, this.camera);
+    this.renderer.shadowMap.autoUpdate = prevShadowAuto;
 
     // Pass 2: Full-resolution Screen-Space Contact Shadows (SSCS) + Dual-Radius Micro-HBAO
     this.runContactShadowAoPass();
 
     // Pass 3: Edge-aware cross-bilateral denoise + physical shadow composite + ACES Filmic output
-    const invW = 1 / this.rtMain.width;
-    const invH = 1 / this.rtMain.height;
+    const invW = 1 / this.rtColorMsaa.width;
+    const invH = 1 / this.rtColorMsaa.height;
     this.compositeMat.transparent = false;
-    this.compositeMat.uniforms.uColorTex.value = this.rtMain.texture;
+    this.compositeMat.uniforms.uColorTex.value = this.rtColorMsaa.texture;
     this.compositeMat.uniforms.uAoTex.value = this.rtAo.texture;
     this.compositeMat.uniforms.uTexelSize.value.set(invW, invH);
     this.compositeMat.uniforms.uApplyToneMapping.value = 1.0;
@@ -1565,16 +1584,22 @@ export class PokerStage {
       const savedClearAlpha = this.renderer.getClearAlpha();
       this.renderer.setClearAlpha(0);
       this.renderer.autoClear = true;
+      this.renderer.setRenderTarget(this.rtColorMsaa);
+      this.renderer.render(this.scene, this.camera);
+
+      const prevShadowAuto = this.renderer.shadowMap.autoUpdate;
+      this.renderer.shadowMap.autoUpdate = false;
       this.renderer.setRenderTarget(this.rtMain);
       this.renderer.render(this.scene, this.camera);
+      this.renderer.shadowMap.autoUpdate = prevShadowAuto;
       this.renderer.setClearAlpha(savedClearAlpha);
 
       this.runContactShadowAoPass();
 
-      const fullInvW = 1 / this.rtMain.width;
-      const fullInvH = 1 / this.rtMain.height;
+      const fullInvW = 1 / this.rtColorMsaa.width;
+      const fullInvH = 1 / this.rtColorMsaa.height;
       this.compositeMat.transparent = true;
-      this.compositeMat.uniforms.uColorTex.value = this.rtMain.texture;
+      this.compositeMat.uniforms.uColorTex.value = this.rtColorMsaa.texture;
       this.compositeMat.uniforms.uAoTex.value = this.rtAo.texture;
       this.compositeMat.uniforms.uTexelSize.value.set(fullInvW, fullInvH);
       this.compositeMat.uniforms.uApplyToneMapping.value = 1.0;
@@ -1671,6 +1696,7 @@ export class PokerStage {
     const dpr = this.renderer.getPixelRatio();
     const fullW = Math.max(256, Math.floor(width * dpr));
     const fullH = Math.max(256, Math.floor(height * dpr));
+    this.rtColorMsaa.setSize(fullW, fullH);
     this.rtMain.setSize(fullW, fullH);
     this.rtAo.setSize(fullW, fullH);
 

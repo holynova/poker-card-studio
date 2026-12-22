@@ -28,18 +28,17 @@ export interface CardSpec {
 
 export type FaceStyleId =
   | 'china-classic'
-  | 'studio-pop'
-  | 'classic-heritage'
-  | 'obsidian-gold'
-  | 'swiss-minimal';
+  | 'anglo-casino'
+  | 'paris-portrait'
+  | 'vintage-1890';
 
 export type BackStyleId =
-  | 'yaoji-990'
-  | 'yaoji-258'
   | 'yaoji-958'
-  | 'headphone-pop'
-  | 'celestial-deco'
-  | 'seigaiha-wave';
+  | 'bicycle-rider'
+  | 'casino-blue'
+  | 'imperial-1911'
+  | 'piatnik-vintage'
+  | 'yaoji-990';
 
 export type LightingPresetId =
   | 'warm-linen'
@@ -173,92 +172,84 @@ export const FACE_STYLES: readonly FaceStyleMeta[] = [
     id: 'china-classic',
     name: '姚记经典牌面',
     enName: 'Yaoji Classic',
-    description: '基于 GitHub CC0 经典雕版矢量牌面复刻，含传统四色人头、雕花黑桃A与彩印大王/黑白小王',
+    description: '国民经典雕版牌面，传统四色人头、雕花黑桃A与彩印大王/黑白小王',
     swatches: ['#ffffff', '#141414', '#d61d24'],
     edgeColor: '#f0eee8',
   },
   {
-    id: 'studio-pop',
-    name: '小Z潮玩插画',
-    enName: 'Studio Pop',
-    description: '复刻参考片暖米纸与耳机萌系插画卡面',
-    swatches: ['#fdf9ec', '#1d1c1a', '#e04237'],
-    edgeColor: '#dfca96',
+    id: 'anglo-casino',
+    name: '美式赌场典藏',
+    enName: 'Anglo Casino',
+    description: '经典英美赌场雕版牌面（CC0 公版），复古衬线角标、镂空花丝黑桃A与红蓝金人头',
+    swatches: ['#ffffff', '#182442', '#c82028'],
+    edgeColor: '#f0eee8',
   },
   {
-    id: 'classic-heritage',
-    name: '古典欧式典藏',
-    enName: 'Classic Heritage',
-    description: '对称宫廷王冠纹饰与经典深红黑金排版',
-    swatches: ['#fbf6ea', '#a81f24', '#c59b45'],
-    edgeColor: '#d9c38c',
+    id: 'paris-portrait',
+    name: '巴黎宫廷古典',
+    enName: 'Portrait de Paris',
+    description: '19 世纪法国巴黎官方版式（Portrait Officiel），古典木刻宫廷人物与优雅花色',
+    swatches: ['#ffffff', '#102870', '#cc1919'],
+    edgeColor: '#efece5',
   },
   {
-    id: 'obsidian-gold',
-    name: '黑曜鎏金奢藏',
-    enName: 'Obsidian Gold',
-    description: '哑光黑卡底配香槟金线条与朱砂红点缀',
-    swatches: ['#15161c', '#e6c278', '#d9483b'],
-    edgeColor: '#c9a45c',
-  },
-  {
-    id: 'swiss-minimal',
-    name: '极简瑞士网格',
-    enName: 'Swiss Minimal',
-    description: '高对比几何花色与包豪斯现代平面设计',
-    swatches: ['#f7f6f2', '#171717', '#d83a2e'],
-    edgeColor: '#e0d7c3',
+    id: 'vintage-1890',
+    name: '维多利亚古董',
+    enName: 'Victorian 1890',
+    description: '做旧羊皮纸卡基配暖炭黑与暗朱砂活版油墨，还原 1890 年代典藏古董牌质感',
+    swatches: ['#f0e4ca', '#261e18', '#9e2326'],
+    edgeColor: '#dfd1b4',
   },
 ] as const;
 
 export const BACK_STYLES: readonly BackStyleMeta[] = [
   {
-    id: 'yaoji-990',
-    name: '姚记 990 流纹背',
-    enName: 'Yaoji No.990',
-    description: '复刻国民爆款姚记 990 标志性玫红珠光大理石流体旋涡背纹',
-    swatches: ['#b81d5c', '#ffffff', '#6e0c36'],
-    edgeColor: '#f0eee8',
-  },
-  {
-    id: 'yaoji-258',
-    name: '姚记 258 红格背',
-    enName: 'Yaoji No.258',
-    description: '复刻超市棋牌室最常见姚记 258 满版红白细密防窥菱形微格背纹',
-    swatches: ['#d12a42', '#ffffff', '#9c162b'],
-    edgeColor: '#f0eee8',
-  },
-  {
     id: 'yaoji-958',
     name: '姚记 958 蓝纹背',
     enName: 'Yaoji No.958',
-    description: '复刻经典深蓝白边欧式对称花丝与中心放射花徽卡背',
+    description: '经典深蓝白边欧式对称花丝与中心放射花徽卡背（默认）',
     swatches: ['#193b82', '#ffffff', '#0e265a'],
     edgeColor: '#f0eee8',
   },
   {
-    id: 'headphone-pop',
-    name: '耳机潮牌徽章',
-    enName: 'Headphone Emblem',
-    description: '复刻参考片鸭舌帽耳机四花色对称纹',
-    swatches: ['#fdf8ea', '#1b1a18', '#f2b830'],
-    edgeColor: '#dfca96',
+    id: 'bicycle-rider',
+    name: '单车天使经典红',
+    enName: 'Bicycle Rider Red',
+    description: '世界最经典的单车天使骑行红背雕版纹饰与对称卷草白边',
+    swatches: ['#b61b26', '#ffffff', '#7a1018'],
+    edgeColor: '#f0eee8',
   },
   {
-    id: 'celestial-deco',
-    name: '鎏金星辰 Deco',
-    enName: 'Celestial Deco',
-    description: '午夜深蓝底配太阳星盘与装饰艺术扇纹',
-    swatches: ['#121d33', '#e8c468', '#f5e8c7'],
-    edgeColor: '#cfa95e',
+    id: 'casino-blue',
+    name: '经典宝蓝花徽',
+    enName: 'Casino Rosette Blue',
+    description: '经典赌场满版宝蓝几何花丝与中心星芒莲花徽章（CC0 公版）',
+    swatches: ['#2b549c', '#ffffff', '#19366a'],
+    edgeColor: '#f0eee8',
   },
   {
-    id: 'seigaiha-wave',
-    name: '和风青波绘卷',
-    enName: 'Seigaiha Wave',
-    description: '传统靛蓝青海波纹与朱红金箔家纹圆徽',
-    swatches: ['#1d3b5c', '#d84a38', '#f6efe0'],
-    edgeColor: '#d9c9a3',
+    id: 'imperial-1911',
+    name: '沙俄宫廷金纹',
+    enName: 'Imperial 1911 Gold',
+    description: '1911 年圣彼得堡皇家宫廷古董牌背原版扫描，赭金编织与拜占庭对称纹',
+    swatches: ['#c98758', '#efe6d0', '#2d2721'],
+    edgeColor: '#decda8',
+  },
+  {
+    id: 'piatnik-vintage',
+    name: '维也纳复古红花',
+    enName: 'Piatnik Vienna 1890',
+    description: '19 世纪奥匈帝国 Piatnik 维也纳老牌原版扫描，洛可可藤蔓朱红雕版',
+    swatches: ['#cf3b32', '#efe1c4', '#8e221c'],
+    edgeColor: '#e2d2b4',
+  },
+  {
+    id: 'yaoji-990',
+    name: '姚记 990 流纹背',
+    enName: 'Yaoji No.990',
+    description: '国民爆款姚记 990 标志性玫红珠光大理石流体旋涡背纹',
+    swatches: ['#b81d5c', '#ffffff', '#6e0c36'],
+    edgeColor: '#f0eee8',
   },
 ] as const;
 

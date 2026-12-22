@@ -241,53 +241,32 @@ export function createPokerCardGeometry(
   }
   const invPerim = totalPerimeter > 1e-6 ? 1 / totalPerimeter : 1;
 
-  // 4-ring beveled profile:
-  //   0: top inner rim (inset slightly, at +halfT, tilted upward-outward normal for rim highlight)
-  //   1: top outer shoulder (at full radius, +halfT * 0.52, outward+upward bevel normal)
-  //   2: bottom outer shoulder (at full radius, -halfT * 0.52, outward+downward bevel normal)
-  //   3: bottom inner rim (inset slightly, at -halfT, tilted downward-outward normal)
-  const bevelInset = 0.0042;
-  const shoulderY = halfT * 0.52;
+  // 2-ring flush rounded perimeter wall (top +halfT -> bottom -halfT, pure outward normal (nx, 0, nz)):
+  // Eliminates the 53 sub-pixel V-groove notches that previously caused shadow-map & depth-buffer
+  // moiré beat rings on stacked 54-card decks, while face/back SDF die-cut rim shading + SSCS/HBAO
+  // keep overlapping card perimeters razor-crisp!
   const edgeBase = positions.length / 3;
   for (let i = 0; i < ring.length; i++) {
     const [x, z] = ring[i];
     const [nx, nz] = computeEdgeOutwardNormal(x, z, halfW, halfH, cornerRadius);
     const u = cumLen[i] * invPerim;
 
-    const ix = x - nx * bevelInset;
-    const iz = z - nz * bevelInset;
+    // 0: Top perimeter rim (+halfT)
+    positions.push(x, halfT, z);
+    normals.push(nx, 0, nz);
+    uvs.push(u, 1.0);
 
-    // 0: Top bevel inner lip
-    positions.push(ix, halfT + 0.00008, iz);
-    normals.push(nx * 0.52, 0.854, nz * 0.52);
-    uvs.push(u, 0.96);
-
-    // 1: Top outer shoulder
-    positions.push(x, shoulderY, z);
-    normals.push(nx * 0.92, 0.39, nz * 0.92);
-    uvs.push(u, 0.78);
-
-    // 2: Bottom outer shoulder
-    positions.push(x, -shoulderY, z);
-    normals.push(nx * 0.92, -0.39, nz * 0.92);
-    uvs.push(u, 0.22);
-
-    // 3: Bottom bevel inner lip
-    positions.push(ix, -halfT - 0.00008, iz);
-    normals.push(nx * 0.52, -0.854, nz * 0.52);
-    uvs.push(u, 0.04);
+    // 1: Bottom perimeter rim (-halfT)
+    positions.push(x, -halfT, z);
+    normals.push(nx, 0, nz);
+    uvs.push(u, 0.0);
   }
 
   const edgeIndexStart = indices.length;
   for (let i = 0; i < ring.length - 1; i++) {
-    const b0 = edgeBase + i * 4;
-    const n0 = edgeBase + (i + 1) * 4;
-    // Top bevel strip (0 -> 1)
+    const b0 = edgeBase + i * 2;
+    const n0 = edgeBase + (i + 1) * 2;
     indices.push(b0, n0, b0 + 1, n0, n0 + 1, b0 + 1);
-    // Vertical blue-core cardstock side strip (1 -> 2)
-    indices.push(b0 + 1, n0 + 1, b0 + 2, n0 + 1, n0 + 2, b0 + 2);
-    // Bottom bevel strip (2 -> 3)
-    indices.push(b0 + 2, n0 + 2, b0 + 3, n0 + 2, n0 + 3, b0 + 3);
   }
   const edgeIndexCount = indices.length - edgeIndexStart;
 
@@ -376,13 +355,16 @@ export function applyCardDeformShader(
   material: THREE.MeshStandardMaterial | THREE.MeshDepthMaterial,
   uniforms: CardDeformUniforms,
   hasNormals: boolean,
-  enableDieCutRim = false
+  enableDieCutRim = false,
+  enableEdgeAntiMoire = false
 ): void {
   const cacheKey = hasNormals
     ? enableDieCutRim
-      ? 'poker-card-deform-std-rim-v2'
-      : 'poker-card-deform-std-v2'
-    : 'poker-card-deform-depth-v2';
+      ? 'poker-card-deform-std-rim-v3'
+      : enableEdgeAntiMoire
+        ? 'poker-card-deform-std-edge-aa-v3'
+        : 'poker-card-deform-std-v3'
+    : 'poker-card-deform-depth-v3';
   material.customProgramCacheKey = () => cacheKey;
 
   material.onBeforeCompile = (shader) => {
@@ -392,15 +374,35 @@ export function applyCardDeformShader(
     shader.uniforms.uCurlAngle = uniforms.uCurlAngle;
     shader.uniforms.uCurlRadius = uniforms.uCurlRadius;
 
+    const extraVertDecl = [
+      enableDieCutRim ? 'varying vec2 vCardLocalXZ;' : '',
+      enableEdgeAntiMoire ? 'varying float vCardEdgeV;\nvarying vec3 vEdgeFlatViewNormal;' : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
     shader.vertexShader = shader.vertexShader.replace(
       '#include <common>',
-      `#include <common>\n${enableDieCutRim ? 'varying vec2 vCardLocalXZ;\n' : ''}${DEFORM_GLSL_HELPERS}`
+      `#include <common>\n${extraVertDecl}\n${DEFORM_GLSL_HELPERS}`
     );
 
     if (hasNormals) {
       shader.vertexShader = shader.vertexShader.replace(
         '#include <beginnormal_vertex>',
         `#include <beginnormal_vertex>
+        ${
+          enableEdgeAntiMoire
+            ? `{
+          vec3 _flatObjNrm = vec3(normal.x, 0.0, normal.z);
+          float _flatLen = length(_flatObjNrm);
+          _flatObjNrm = _flatLen > 1e-4 ? (_flatObjNrm / _flatLen) : vec3(0.0, 1.0, 0.0);
+          vec3 _flatPosTmp = vec3(position);
+          deformCardVertex(_flatPosTmp, _flatObjNrm);
+          vEdgeFlatViewNormal = normalize(normalMatrix * _flatObjNrm);
+          vCardEdgeV = uv.y;
+        }`
+            : ''
+        }
         {
           vec3 _cardDeformPosTmp = vec3(position);
           deformCardVertex(_cardDeformPosTmp, objectNormal);
@@ -437,9 +439,56 @@ export function applyCardDeformShader(
           // Signed distance inward from rounded card perimeter (0 at cut edge, positive inward)
           float edgeDist = -sdRoundedCard(vCardLocalXZ, vec2(${(CARD_WIDTH * 0.5).toFixed(4)}, ${(CARD_HEIGHT * 0.5).toFixed(4)}), 0.068);
           // Micro die-cut bevel compression shadow along outer 1.2mm + faint warm hairline paper edge
-          float rimShade = mix(0.84, 1.0, smoothstep(0.0, 0.016, edgeDist));
-          float innerGlow = mix(0.955, 1.0, smoothstep(0.010, 0.042, edgeDist));
+          float rimShade = mix(0.86, 1.0, smoothstep(0.0, 0.016, edgeDist));
+          float innerGlow = mix(0.96, 1.0, smoothstep(0.010, 0.042, edgeDist));
           diffuseColor.rgb *= rimShade * innerGlow;
+        }`
+      );
+    }
+
+    // Stacked-card Anti-Moiré Band-Limiting (Screen-space derivative Nyquist filtering + Specular AA):
+    // 1) Disables coarse directional shadow-map sampling ONLY on the 0.3mm side strip so the 0.0066
+    //    shadow texel grid never beats against 0.0056 stacked card edges (face/back/tabletop keep full shadows!).
+    // 2) Smoothly band-limits the 3-ply paper stripe texture via fwidth(vCardEdgeV) to its exact mean tone
+    //    when cards compress near Nyquist frequency, while preserving blue-core paper detail in macro views.
+    if (enableEdgeAntiMoire) {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <common>',
+        `#ifdef USE_SHADOWMAP
+          #undef USE_SHADOWMAP
+        #endif
+        #include <common>
+        varying float vCardEdgeV;
+        varying vec3 vEdgeFlatViewNormal;`
+      );
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <map_fragment>',
+        `#ifdef USE_MAP
+          vec4 sampledDiffuseColor = texture2D( map, vMapUv );
+          float _edgeCardsPerPx = fwidth( vCardEdgeV );
+          float _edgeMoireFade = smoothstep( 0.14, 0.48, _edgeCardsPerPx );
+          // Energy-preserving warm paper edge average (eliminates high-frequency 3-ply stripe aliasing)
+          sampledDiffuseColor.rgb = mix( sampledDiffuseColor.rgb, vec3( 0.875, 0.862, 0.838 ), _edgeMoireFade );
+          diffuseColor *= sampledDiffuseColor;
+        #endif`
+      );
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <normal_fragment_begin>',
+        `#include <normal_fragment_begin>
+        {
+          float _nrmCardsPerPx = fwidth( vCardEdgeV );
+          float _nrmMoireFade = smoothstep( 0.14, 0.44, _nrmCardsPerPx );
+          vec3 _flatN = normalize( vEdgeFlatViewNormal ) * faceDirection;
+          normal = normalize( mix( normal, _flatN, _nrmMoireFade ) );
+        }`
+      );
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>
+        {
+          float _rghCardsPerPx = fwidth( vCardEdgeV );
+          float _rghMoireFade = smoothstep( 0.14, 0.50, _rghCardsPerPx );
+          roughnessFactor = clamp( roughnessFactor + _rghMoireFade * 0.20, 0.0, 1.0 );
         }`
       );
     }

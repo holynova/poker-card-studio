@@ -641,6 +641,15 @@ body,
   gap: 8px;
 }
 
+.style-grid--four {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.style-grid--four .style-card__name {
+  font-size: 10px;
+}
+
 .style-card {
   display: flex;
   flex-direction: column;

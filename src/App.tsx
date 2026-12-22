@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { StudioHud, StylePreviews } from './components/StudioHud';
 import { PokerStage, StageSnapshot } from './scene/PokerStage';
+import { BACK_STYLE_ASSET_URL, FACE_STYLE_ASSET_DIR } from './textures/textureCache';
 import {
   BACK_STYLES,
   BackStyleId,
@@ -24,7 +25,7 @@ const INITIAL_SNAPSHOT: StageSnapshot = {
   isPlaying: true,
   speed: 1.0,
   faceStyle: 'china-classic',
-  backStyle: 'yaoji-990',
+  backStyle: 'yaoji-958',
   lightingPreset: 'warm-linen',
   isMuted: false,
   selectedCardIndex: null,
@@ -52,17 +53,15 @@ export const App: React.FC = () => {
     });
     stageRef.current = stage;
 
-    // Generate live card face & back preview thumbnails from the active texture cache
+    // Use baked classic WebP artwork directly for HUD thumbnails (with procedural fallback for Yaoji backs)
     const faces = {} as Record<FaceStyleId, string>;
     for (const f of FACE_STYLES) {
-      faces[f.id] =
-        f.id === 'china-classic'
-          ? '/cards/yaoji/Q_hearts.webp'
-          : stage.getPreviewDataUrl('face', f.id);
+      faces[f.id] = `${FACE_STYLE_ASSET_DIR[f.id]}/Q_hearts.webp`;
     }
     const backs = {} as Record<BackStyleId, string>;
     for (const b of BACK_STYLES) {
-      backs[b.id] = stage.getPreviewDataUrl('back', b.id);
+      backs[b.id] =
+        BACK_STYLE_ASSET_URL[b.id] ?? stage.getPreviewDataUrl('back', b.id);
     }
     setPreviews({ faces, backs });
 

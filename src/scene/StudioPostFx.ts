@@ -138,6 +138,8 @@ export function createContactShadowAoMaterial(): THREE.ShaderMaterial {
         vec3 dY = bestEdgeDelta(vUv, P, vec2(0.0, uTexelSize.y));
         vec3 N = normalize(cross(dX, dY));
         if (dot(N, -P) < 0.0) N = -N;
+        float viewFacing = clamp(dot(N, normalize(-P)), 0.0, 1.0);
+        float microFacingGuard = smoothstep(0.10, 0.34, viewFacing);
 
         vec2 pixelCoord = vUv / max(uTexelSize, vec2(1e-5));
         float noise = ign(pixelCoord);
@@ -210,7 +212,7 @@ export function createContactShadowAoMaterial(): THREE.ShaderMaterial {
           broadAo += maxSinBroad;
         }
 
-        microAo = clamp((microAo / 8.0) * 1.95, 0.0, 1.0);
+        microAo = clamp((microAo / 8.0) * 1.95 * microFacingGuard, 0.0, 1.0);
         broadAo = clamp((broadAo / 8.0) * 1.15, 0.0, 1.0);
         float combinedAo = clamp(max(microAo, broadAo * 0.72) + min(microAo, broadAo) * 0.25, 0.0, 1.0);
 

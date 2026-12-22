@@ -466,7 +466,7 @@ export const StudioHud: React.FC<StudioHudProps> = ({
                   <span>卡面风格</span>
                   <span className="style-section__sub">{currentFaceMeta.name}</span>
                 </div>
-                <div className="style-grid">
+                <div className="style-grid style-grid--four">
                   {FACE_STYLES.map((style) => {
                     const active = snapshot.faceStyle === style.id;
                     const thumb = previews?.faces[style.id];
