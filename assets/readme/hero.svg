@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg"
+     width="1200" height="340" viewBox="0 0 1200 340"
+     role="img" aria-labelledby="title desc">
+  <title id="title">Poker Card Studio — 3D WebGL Playing Card Choreography</title>
+  <desc id="desc">Project-native hero banner showing Poker Card Studio on a deep emerald felt canvas with three fanned playing cards (Ace of Spades, Queen of Hearts, and Yaoji 990 magenta marble back).</desc>
+
+  <defs>
+    <radialGradient id="felt-glow" cx="62%" cy="46%" r="65%">
+      <stop offset="0%" stop-color="#255a41"/>
+      <stop offset="65%" stop-color="#173b2a"/>
+      <stop offset="100%" stop-color="#0f281c"/>
+    </radialGradient>
+    <linearGradient id="yaoji-back" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#9e144c"/>
+      <stop offset="35%" stop-color="#e3568a"/>
+      <stop offset="60%" stop-color="#f7dce6"/>
+      <stop offset="82%" stop-color="#b81d5c"/>
+      <stop offset="100%" stop-color="#6b0c34"/>
+    </linearGradient>
+    <linearGradient id="card-ivory" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fbf9f3"/>
+      <stop offset="100%" stop-color="#ece7dc"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Tournament felt stage canvas -->
+  <rect width="1200" height="340" rx="24" fill="url(#felt-glow)"/>
+  <rect x="16" y="16" width="1168" height="308" rx="16" fill="none" stroke="#f5efe3" stroke-opacity="0.14" stroke-width="1.5"/>
+
+  <!-- Left: Title & project identity -->
+  <g id="title-block" transform="translate(64 62)">
+    <text x="0" y="20"
+          fill="#d7c39a"
+          font-family="ui-monospace, SFMono-Regular, Menlo, monospace"
+          font-size="18" font-weight="600" letter-spacing="1.6">
+      THREE.JS · GPU DEFORM · SSCS / HBAO · v1.0.0
+    </text>
+
+    <text x="0" y="92"
+          fill="#f8f4eb"
+          font-family="-apple-system, BlinkMacSystemFont, Segoe UI, PingFang SC, sans-serif"
+          font-size="56" font-weight="800" letter-spacing="-0.5">
+      Poker Card Studio
+    </text>
+
+    <text x="0" y="138"
+          fill="#d6e2da"
+          font-family="-apple-system, BlinkMacSystemFont, Segoe UI, PingFang SC, sans-serif"
+          font-size="24" font-weight="500">
+      3D WebGL 扑克卡牌动效工坊 · 12 幕零穿模手法演出
+    </text>
+
+    <text x="0" y="182"
+          fill="#a9bdb0"
+          font-family="-apple-system, BlinkMacSystemFont, Segoe UI, PingFang SC, sans-serif"
+          font-size="20" font-weight="400">
+      12 Cardistry &amp; Tabletop Acts · 5 Faces × 6 Backs · 5 Studio Lighting Rigs
+    </text>
+
+    <!-- Compact pill tags -->
+    <g transform="translate(0 206)">
+      <rect x="0" y="0" width="152" height="36" rx="18" fill="#0d2218" stroke="#f5efe3" stroke-opacity="0.22"/>
+      <text x="76" y="24" text-anchor="middle" fill="#f3ebd8"
+            font-family="-apple-system, BlinkMacSystemFont, PingFang SC, sans-serif" font-size="18" font-weight="600">
+        12 幕专业动效
+      </text>
+
+      <rect x="166" y="0" width="166" height="36" rx="18" fill="#0d2218" stroke="#f5efe3" stroke-opacity="0.22"/>
+      <text x="249" y="24" text-anchor="middle" fill="#f3ebd8"
+            font-family="-apple-system, BlinkMacSystemFont, PingFang SC, sans-serif" font-size="18" font-weight="600">
+        姚记 990 复刻
+      </text>
+
+      <rect x="346" y="0" width="174" height="36" rx="18" fill="#0d2218" stroke="#f5efe3" stroke-opacity="0.22"/>
+      <text x="433" y="24" text-anchor="middle" fill="#f3ebd8"
+            font-family="-apple-system, BlinkMacSystemFont, PingFang SC, sans-serif" font-size="18" font-weight="600">
+        3D SAT 零穿模
+      </text>
+    </g>
+  </g>
+
+  <!-- Right: Project-native fanned 3-card specimen -->
+  <g id="card-fan-proof" transform="translate(945 184)">
+    <!-- Soft contact shadow under fanned cards -->
+    <ellipse cx="14" cy="96" rx="170" ry="26" fill="#07150e" fill-opacity="0.55"/>
+
+    <!-- Back card: Yaoji 990 magenta marble back -->
+    <g transform="rotate(-17) translate(-122 -118)">
+      <rect x="6" y="8" width="156" height="218" rx="14" fill="#07150e" fill-opacity="0.34"/>
+      <rect x="0" y="0" width="156" height="218" rx="14" fill="#f6f3ec" stroke="#d5cfc2" stroke-width="2"/>
+      <rect x="10" y="10" width="136" height="198" rx="8" fill="url(#yaoji-back)"/>
+      <path d="M18 68 C58 28, 98 118, 138 72" fill="none" stroke="#ffffff" stroke-opacity="0.52" stroke-width="10" stroke-linecap="round"/>
+      <path d="M18 148 C62 110, 96 188, 138 144" fill="none" stroke="#ffffff" stroke-opacity="0.45" stroke-width="9" stroke-linecap="round"/>
+    </g>
+
+    <!-- Middle card: Ace of Spades -->
+    <g transform="rotate(-2) translate(-66 -126)">
+      <rect x="6" y="8" width="156" height="218" rx="14" fill="#07150e" fill-opacity="0.32"/>
+      <rect x="0" y="0" width="156" height="218" rx="14" fill="url(#card-ivory)" stroke="#d2ccc0" stroke-width="2"/>
+      <text x="16" y="34" fill="#181818" font-family="Georgia, serif" font-size="24" font-weight="700">A</text>
+      <text x="17" y="56" fill="#181818" font-family="Georgia, serif" font-size="20">♠</text>
+      <text x="78" y="132" text-anchor="middle" fill="#181818" font-family="Georgia, serif" font-size="74">♠</text>
+      <text x="78" y="166" text-anchor="middle" fill="#6b6458" font-family="ui-monospace, monospace" font-size="13" letter-spacing="1.4">YAOJI · 990</text>
+    </g>
+
+    <!-- Front hero card: Queen of Hearts -->
+    <g transform="rotate(13) translate(-4 -112)">
+      <rect x="6" y="8" width="156" height="218" rx="14" fill="#07150e" fill-opacity="0.34"/>
+      <rect x="0" y="0" width="156" height="218" rx="14" fill="url(#card-ivory)" stroke="#d2ccc0" stroke-width="2"/>
+      <text x="16" y="34" fill="#cf2027" font-family="Georgia, serif" font-size="24" font-weight="700">Q</text>
+      <text x="17" y="56" fill="#cf2027" font-family="Georgia, serif" font-size="20">♥</text>
+      <rect x="34" y="32" width="88" height="154" rx="6" fill="none" stroke="#cf2027" stroke-opacity="0.28" stroke-width="1.5"/>
+      <text x="78" y="128" text-anchor="middle" fill="#cf2027" font-family="Georgia, serif" font-size="68">♥</text>
+      <text x="140" y="200" text-anchor="end" fill="#cf2027" font-family="Georgia, serif" font-size="24" font-weight="700">Q</text>
+    </g>
+  </g>
+</svg>
