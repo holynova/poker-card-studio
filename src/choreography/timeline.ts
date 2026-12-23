@@ -173,6 +173,8 @@ function makeBurstTicks(
   volume: number,
   pitchStart: number,
   pitchEnd: number,
+  panStart = 0,
+  panEnd = 0,
 ): SoundCue[] {
   const cues: SoundCue[] = [];
   for (let i = 0; i < count; i++) {
@@ -183,6 +185,7 @@ function makeBurstTicks(
       type: 'tick',
       volume: Number((volume * (0.85 + 0.15 * Math.sin(Math.PI * frac))).toFixed(3)),
       pitch: Number(lerp(pitchStart, pitchEnd, frac).toFixed(3)),
+      pan: Number(lerp(panStart, panEnd, frac).toFixed(3)),
     });
   }
   return cues;
@@ -232,61 +235,63 @@ function buildActSoundCues(actId: EffectId): SoundCue[] {
 
     case 'texas-holdem':
       cues = [
-        { id: 'th-slide-stock', time: 0.06, type: 'slide', volume: 0.66, pitch: 0.95 },
-        { id: 'th-hole-1', time: 0.82, type: 'deal', volume: 0.72, pitch: 0.96 },
-        { id: 'th-hole-2', time: 1.04, type: 'deal', volume: 0.72, pitch: 1.02 },
-        { id: 'th-hole-3', time: 1.26, type: 'deal', volume: 0.72, pitch: 0.98 },
-        { id: 'th-hole-4', time: 1.48, type: 'deal', volume: 0.72, pitch: 1.04 },
-        { id: 'th-burn-1', time: 2.06, type: 'slide', volume: 0.52, pitch: 0.92 },
-        { id: 'th-flop-1', time: 2.36, type: 'deal', volume: 0.74, pitch: 1.0 },
-        { id: 'th-flop-2', time: 2.53, type: 'deal', volume: 0.74, pitch: 1.04 },
-        { id: 'th-flop-3', time: 2.7, type: 'deal', volume: 0.76, pitch: 1.08 },
-        { id: 'th-flop-flip', time: 2.76, type: 'flip', volume: 0.82, pitch: 1.06 },
-        { id: 'th-burn-2', time: 3.66, type: 'slide', volume: 0.52, pitch: 0.92 },
-        { id: 'th-turn-deal', time: 3.94, type: 'deal', volume: 0.76, pitch: 1.02 },
-        { id: 'th-turn-flip', time: 4.24, type: 'flip', volume: 0.84, pitch: 1.08 },
-        { id: 'th-burn-3', time: 4.84, type: 'slide', volume: 0.54, pitch: 0.9 },
-        { id: 'th-river-deal', time: 5.15, type: 'deal', volume: 0.78, pitch: 1.04 },
-        { id: 'th-river-flip', time: 5.46, type: 'flip', volume: 0.92, pitch: 1.14 },
-        { id: 'th-showdown-1', time: 6.18, type: 'flip', volume: 0.86, pitch: 1.02 },
-        { id: 'th-showdown-2', time: 6.32, type: 'flip', volume: 0.86, pitch: 1.08 },
-        { id: 'th-scoop-1', time: 7.95, type: 'slide', volume: 0.74, pitch: 0.96 },
-        { id: 'th-scoop-2', time: 8.5, type: 'slide', volume: 0.7, pitch: 1.02 },
-        { id: 'th-square', time: 9.75, type: 'gather', volume: 0.84, pitch: 1.0 },
+        { id: 'th-slide-stock', time: 0.06, type: 'slide', volume: 0.66, pitch: 0.95, pan: -0.45 },
+        { id: 'th-hole-1', time: 0.82, type: 'deal', volume: 0.72, pitch: 0.96, pan: -0.18 },
+        { id: 'th-hole-2', time: 1.04, type: 'deal', volume: 0.72, pitch: 1.02, pan: -0.16 },
+        { id: 'th-hole-3', time: 1.26, type: 'deal', volume: 0.72, pitch: 0.98, pan: 0.18 },
+        { id: 'th-hole-4', time: 1.48, type: 'deal', volume: 0.72, pitch: 1.04, pan: 0.18 },
+        { id: 'th-burn-1', time: 2.06, type: 'slide', volume: 0.52, pitch: 0.92, pan: -0.35 },
+        { id: 'th-flop-1', time: 2.36, type: 'deal', volume: 0.74, pitch: 1.0, pan: -0.52 },
+        { id: 'th-flop-2', time: 2.53, type: 'deal', volume: 0.74, pitch: 1.04, pan: -0.26 },
+        { id: 'th-flop-3', time: 2.7, type: 'deal', volume: 0.76, pitch: 1.08, pan: 0.0 },
+        { id: 'th-flop-flip', time: 2.76, type: 'flip', volume: 0.82, pitch: 1.04, pan: -0.38 },
+        { id: 'th-flop-flip-2', time: 2.94, type: 'flip', volume: 0.78, pitch: 1.08, pan: -0.08 },
+        { id: 'th-burn-2', time: 3.66, type: 'slide', volume: 0.52, pitch: 0.92, pan: -0.35 },
+        { id: 'th-turn-deal', time: 3.94, type: 'deal', volume: 0.76, pitch: 1.02, pan: 0.28 },
+        { id: 'th-turn-flip', time: 4.24, type: 'flip', volume: 0.84, pitch: 1.08, pan: 0.28 },
+        { id: 'th-burn-3', time: 4.84, type: 'slide', volume: 0.54, pitch: 0.9, pan: -0.35 },
+        { id: 'th-river-deal', time: 5.15, type: 'deal', volume: 0.78, pitch: 1.04, pan: 0.54 },
+        { id: 'th-river-flip', time: 5.46, type: 'flip', volume: 0.92, pitch: 1.12, pan: 0.54 },
+        { id: 'th-showdown-1', time: 6.18, type: 'flip', volume: 0.86, pitch: 1.02, pan: -0.18 },
+        { id: 'th-showdown-2', time: 6.32, type: 'flip', volume: 0.86, pitch: 1.08, pan: 0.18 },
+        { id: 'th-scoop-1', time: 7.95, type: 'slide', volume: 0.74, pitch: 0.96, pan: 0.1 },
+        { id: 'th-scoop-2', time: 8.5, type: 'slide', volume: 0.7, pitch: 1.02, pan: -0.3 },
+        { id: 'th-square', time: 9.75, type: 'gather', volume: 0.84, pitch: 1.0, pan: 0 },
       ];
       break;
 
     case 'table-spiral':
       cues = [
-        { id: 'ts-swirl-out', time: 0.08, type: 'slide', volume: 0.76, pitch: 0.96 },
-        ...makeBurstTicks('ts-open-ticks', 0.14, 1.65, 16, 0.46, 0.92, 1.16),
-        ...makeBurstTicks('ts-wave-fwd', 1.9, 4.15, 22, 0.58, 0.9, 1.22),
-        ...makeBurstTicks('ts-wave-rev', 4.95, 6.45, 18, 0.54, 1.18, 0.9),
-        { id: 'ts-swirl-in', time: 6.6, type: 'slide', volume: 0.74, pitch: 0.98 },
-        { id: 'ts-gather', time: 7.82, type: 'gather', volume: 0.84, pitch: 1.0 },
+        { id: 'ts-swirl-out', time: 0.08, type: 'bridge', volume: 0.65, pitch: 1.04, pan: 0 },
+        ...makeBurstTicks('ts-open-ticks', 0.14, 1.45, 16, 0.44, 0.92, 1.14, 0.55, -0.55),
+        ...makeBurstTicks('ts-wave-fwd', 1.9, 4.3, 24, 0.64, 0.92, 1.16, -0.68, 0.68),
+        ...makeBurstTicks('ts-wave-rev', 4.95, 6.48, 20, 0.6, 1.14, 0.92, 0.68, -0.68),
+        { id: 'ts-swirl-in', time: 6.85, type: 'slide', volume: 0.74, pitch: 0.98, pan: 0 },
+        { id: 'ts-gather', time: 7.82, type: 'gather', volume: 0.84, pitch: 1.0, pan: 0 },
       ];
       break;
 
     case 'ribbon-wave':
       cues = [
-        { id: 'rw-spread-1', time: 0.08, type: 'slide', volume: 0.72, pitch: 0.94 },
-        { id: 'rw-spread-2', time: 0.52, type: 'slide', volume: 0.62, pitch: 1.08 },
-        ...makeBurstTicks('rw-fwd', 2.75, 5.2, 22, 0.56, 0.9, 1.18),
-        ...makeBurstTicks('rw-rev', 6.35, 8.5, 20, 0.54, 1.16, 0.9),
-        { id: 'rw-gather-slide', time: 8.8, type: 'slide', volume: 0.72, pitch: 0.95 },
-        { id: 'rw-gather-pat', time: 10.2, type: 'gather', volume: 0.82, pitch: 1.0 },
+        { id: 'rw-spread-1', time: 0.08, type: 'bridge', volume: 0.66, pitch: 0.98, pan: 0 },
+        { id: 'rw-spread-2', time: 0.56, type: 'slide', volume: 0.64, pitch: 1.04, pan: 0.28 },
+        ...makeBurstTicks('rw-fwd', 2.75, 5.55, 24, 0.64, 0.92, 1.16, -0.74, 0.74),
+        ...makeBurstTicks('rw-rev', 6.35, 8.6, 20, 0.6, 1.14, 0.92, 0.74, -0.74),
+        { id: 'rw-gather-slide', time: 9.05, type: 'slide', volume: 0.74, pitch: 0.95, pan: 0 },
+        { id: 'rw-gather-pat', time: 10.22, type: 'gather', volume: 0.84, pitch: 1.0, pan: 0 },
       ];
       break;
 
     case 'riffle-bridge':
       cues = [
-        { id: 'rb-split', time: 0.1, type: 'slide', volume: 0.68, pitch: 0.96 },
-        { id: 'rb-cock', time: 1.08, type: 'bridge', volume: 0.52, pitch: 0.92 },
-        ...makeBurstTicks('rb-riffle', 1.62, 3.56, 26, 0.62, 0.94, 1.14),
-        { id: 'rb-push', time: 3.74, type: 'slide', volume: 0.58, pitch: 0.9 },
-        { id: 'rb-arch', time: 4.42, type: 'bridge', volume: 0.78, pitch: 0.98 },
-        ...makeBurstTicks('rb-cascade', 5.22, 6.18, 18, 0.64, 1.18, 0.88),
-        { id: 'rb-square', time: 6.38, type: 'gather', volume: 0.8, pitch: 1.0 },
+        { id: 'rb-split', time: 0.1, type: 'slide', volume: 0.68, pitch: 0.96, pan: 0 },
+        { id: 'rb-cock', time: 1.08, type: 'peel', volume: 0.48, pitch: 0.94, pan: 0 },
+        ...makeBurstTicks('rb-riffle', 1.62, 3.56, 26, 0.68, 0.94, 1.12, -0.18, 0.18),
+        { id: 'rb-push', time: 3.74, type: 'slide', volume: 0.6, pitch: 0.92, pan: 0 },
+        { id: 'rb-arch', time: 4.42, type: 'peel', volume: 0.58, pitch: 0.96, pan: 0 },
+        { id: 'rb-waterfall', time: 5.18, type: 'bridge', volume: 0.94, pitch: 1.0, pan: 0 },
+        ...makeBurstTicks('rb-cascade', 5.24, 6.12, 16, 0.56, 1.16, 0.9, -0.12, 0.12),
+        { id: 'rb-square', time: 6.45, type: 'gather', volume: 0.84, pitch: 1.0, pan: 0 },
       ];
       break;
 
@@ -306,47 +311,50 @@ function buildActSoundCues(actId: EffectId): SoundCue[] {
 
     case 'thumb-fan':
       cues = [
-        { id: 'tf-flip-up', time: 0.24, type: 'flip', volume: 0.82, pitch: 0.98 },
-        { id: 'tf-land-up', time: 0.94, type: 'gather', volume: 0.68, pitch: 1.0 },
-        { id: 'tf-open-slide', time: 1.04, type: 'slide', volume: 0.64, pitch: 1.06 },
-        ...makeBurstTicks('tf-fan', 1.08, 2.26, 16, 0.48, 0.96, 1.2),
-        { id: 'tf-close-slide', time: 3.96, type: 'slide', volume: 0.68, pitch: 0.94 },
-        { id: 'tf-close-pat', time: 4.98, type: 'gather', volume: 0.72, pitch: 1.02 },
-        { id: 'tf-flip-down', time: 5.36, type: 'flip', volume: 0.8, pitch: 0.94 },
-        { id: 'tf-land-down', time: 6.38, type: 'gather', volume: 0.76, pitch: 0.98 },
+        { id: 'tf-flip-up', time: 0.24, type: 'flip', volume: 0.82, pitch: 0.98, pan: 0 },
+        { id: 'tf-land-up', time: 0.94, type: 'gather', volume: 0.68, pitch: 1.0, pan: 0 },
+        { id: 'tf-open-slide', time: 1.04, type: 'bridge', volume: 0.72, pitch: 1.06, pan: 0 },
+        ...makeBurstTicks('tf-fan', 1.08, 2.26, 16, 0.48, 0.96, 1.18, 0.48, -0.48),
+        { id: 'tf-close-slide', time: 3.96, type: 'slide', volume: 0.68, pitch: 0.94, pan: 0 },
+        { id: 'tf-close-pat', time: 4.98, type: 'gather', volume: 0.72, pitch: 1.02, pan: 0 },
+        { id: 'tf-flip-down', time: 5.36, type: 'flip', volume: 0.8, pitch: 0.94, pan: 0 },
+        { id: 'tf-land-down', time: 6.38, type: 'gather', volume: 0.76, pitch: 0.98, pan: 0 },
       ];
       break;
 
     case 'card-spring':
       cues = [
-        { id: 'cs-slide-right', time: 0.08, type: 'slide', volume: 0.68, pitch: 0.96 },
-        { id: 'cs-prep-flex', time: 0.76, type: 'bridge', volume: 0.55, pitch: 0.92 },
-        ...makeBurstTicks('cs-spring', 1.02, 4.12, 28, 0.66, 0.92, 1.16),
-        { id: 'cs-return-flip', time: 5.46, type: 'flip', volume: 0.82, pitch: 0.98 },
-        { id: 'cs-return-land', time: 6.36, type: 'gather', volume: 0.78, pitch: 1.0 },
+        { id: 'cs-slide-right', time: 0.08, type: 'slide', volume: 0.68, pitch: 0.96, pan: 0.45 },
+        { id: 'cs-prep-flex', time: 0.76, type: 'peel', volume: 0.55, pitch: 0.94, pan: 0.55 },
+        ...makeBurstTicks('cs-spring', 1.02, 4.12, 28, 0.68, 0.94, 1.14, 0.66, -0.66),
+        { id: 'cs-return-flip', time: 5.46, type: 'flip', volume: 0.84, pitch: 0.98, pan: -0.35 },
+        { id: 'cs-return-land', time: 6.36, type: 'gather', volume: 0.8, pitch: 1.0, pan: 0 },
       ];
       break;
 
     case 'four-seat-deal': {
       const deals: SoundCue[] = [];
+      const seatPans = [0, -0.68, 0, 0.68];
       for (let d = 0; d < 24; d++) {
         const frac = d / 23;
         deals.push({
           id: `fsd-deal-${d}`,
           time: Number(lerp(0.64, 3.18, frac).toFixed(3)),
           type: 'deal',
-          volume: 0.68,
+          volume: 0.72,
           pitch: Number((0.94 + (d % 4) * 0.045).toFixed(3)),
+          pan: seatPans[d % 4],
         });
       }
       cues = [
         ...deals,
-        { id: 'fsd-flip-reveal', time: 3.55, type: 'flip', volume: 0.9, pitch: 1.04 },
-        { id: 'fsd-flip-land', time: 4.22, type: 'gather', volume: 0.66, pitch: 1.06 },
-        { id: 'fsd-flip-back', time: 5.75, type: 'flip', volume: 0.82, pitch: 0.96 },
-        { id: 'fsd-collect-1', time: 6.55, type: 'slide', volume: 0.68, pitch: 0.95 },
-        { id: 'fsd-collect-2', time: 7.25, type: 'slide', volume: 0.66, pitch: 1.04 },
-        { id: 'fsd-collect-end', time: 8.28, type: 'gather', volume: 0.86, pitch: 1.0 },
+        { id: 'fsd-flip-reveal', time: 3.55, type: 'flip', volume: 0.9, pitch: 1.04, pan: -0.2 },
+        { id: 'fsd-flip-reveal-2', time: 3.68, type: 'flip', volume: 0.82, pitch: 0.98, pan: 0.2 },
+        { id: 'fsd-flip-land', time: 4.22, type: 'gather', volume: 0.68, pitch: 1.06, pan: 0 },
+        { id: 'fsd-flip-back', time: 5.75, type: 'flip', volume: 0.84, pitch: 0.96, pan: 0 },
+        { id: 'fsd-collect-1', time: 6.65, type: 'slide', volume: 0.68, pitch: 0.95, pan: -0.25 },
+        { id: 'fsd-collect-2', time: 7.25, type: 'slide', volume: 0.66, pitch: 1.04, pan: 0.25 },
+        { id: 'fsd-collect-end', time: 8.28, type: 'gather', volume: 0.86, pitch: 1.0, pan: 0 },
       ];
       break;
     }

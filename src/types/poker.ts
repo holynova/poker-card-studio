@@ -141,6 +141,8 @@ export interface SoundCue {
   type: SoundCueType;
   volume?: number;
   pitch?: number;
+  /** Optional stereo pan (-1 = far left, 0 = center, +1 = far right) */
+  pan?: number;
 }
 
 export interface OrganicParams {
